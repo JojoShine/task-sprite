@@ -93,14 +93,25 @@ export function TaskPanel({
     };
     if (view === "wardrobe" || (view === "editor" && !editing)) {
       const content = shell.current?.querySelector<HTMLElement>(view === "wardrobe" ? ".wardrobe" : ".editor");
-      const area=shell.current?.querySelector<HTMLElement>('.panel-content');
+      const area = shell.current?.querySelector<HTMLElement>(".panel-content");
       if (!content || !area || typeof ResizeObserver === "undefined") return;
-      const measure=()=>{
-        const padding=getComputedStyle(area);
-        resize(window.innerHeight-area.clientHeight+content.scrollHeight+(parseFloat(padding.paddingTop)||0)+(parseFloat(padding.paddingBottom)||0));
+      const fields = view === "editor" ? content.querySelector<HTMLElement>(".editor-scroll") : null;
+      const measure = () => {
+        const style = getComputedStyle(area);
+        const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+        const clippedFields = fields ? Math.max(0, fields.scrollHeight - fields.clientHeight) : 0;
+        resize(window.innerHeight - area.clientHeight + content.scrollHeight + clippedFields + padding);
       };
-      const observer=new ResizeObserver(measure);observer.observe(content);measure();
-      return ()=>observer.disconnect();
+      const observer = new ResizeObserver(measure);
+      observer.observe(content);
+      if (fields) {
+        observer.observe(fields);
+        Array.from(fields.children).forEach(field => observer.observe(field));
+        const saveBar = content.querySelector(".editor-save-bar");
+        if (saveBar) observer.observe(saveBar);
+      }
+      measure();
+      return () => observer.disconnect();
     }
     if (view !== "tasks") { resize(heightLimit); return; }
     const area = taskPage.current;

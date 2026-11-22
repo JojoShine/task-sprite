@@ -1,6 +1,6 @@
 [package]
 name = "task-sprite"
-version = "0.2.9"
+version = "0.2.10"
 edition = "2021"
 [lib]
 name = "task_sprite_lib"

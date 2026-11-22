@@ -196,6 +196,30 @@ it("fits the wardrobe to the visible cards and shrinks on its short page", () =>
   expect(api.resizePanel).toHaveBeenLastCalledWith(370);
 });
 
+it("fits all new task fields when opened from a short task list", () => {
+  vi.stubGlobal("innerHeight", 740);
+  vi.stubGlobal("ResizeObserver", class {
+    observe(node: Element) {
+      if (!node.classList.contains("editor")) return;
+      window.innerHeight = 426;
+      Object.defineProperty(node.parentElement, "clientHeight", { value: 294 });
+      Object.defineProperty(node, "scrollHeight", { value: 294 });
+      Object.defineProperties(node.querySelector(".editor-scroll"), {
+        clientHeight: { value: 170 },
+        scrollHeight: { value: 234 },
+      });
+    }
+    disconnect() {}
+  });
+
+  render(<TaskPanel snapshot={snapshot} onSnapshot={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "记下第一件事" }));
+
+  expect(api.resizePanel).toHaveBeenLastCalledWith(490);
+  expect(screen.getByRole("radiogroup", { name: "任务标签" }).closest(".editor-scroll")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "保存任务" }).closest(".editor-scroll")).toBeNull();
+});
+
 it("keeps the free task panel and settings free of payment entries", () => {
   render(<TaskPanel snapshot={snapshot} onSnapshot={() => {}} />);
   expect(screen.queryByRole("button", {name:"年卡与云服务"})).toBeNull();
