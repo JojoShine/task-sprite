@@ -172,4 +172,4 @@ jobs:
           OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
           OSS_PUBLIC_READ: 'true'
           DOWNLOAD_ORIGIN: ${{ secrets.OSS_ENDPOINT }}
-        run: node release-site/scripts/publish-ci-release.mjs release-packages src-tauri/tauri.conf.json
+        run: node scripts/publish-ci-release.mjs release-packages src-tauri/tauri.conf.json release-site/scripts/publish-release.mjs

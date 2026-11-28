@@ -1,6 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.12",
+  "version": "0.2.13",
+  "releaseNotes": "桌面界面全面升级 Apple 风格，采用极简黑白控件与清爽红黄状态层级，优化弹窗与编辑区布局。",
   "private": true,
   "type": "module",
   "scripts": {
