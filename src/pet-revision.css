@@ -382,7 +382,7 @@
   position: absolute;
   z-index: 1;
   left: 44px;
-  bottom: 4px;
+  bottom: 6px;
   display: grid;
   grid-template-columns: repeat(3, max-content);
   align-items: center;
@@ -395,7 +395,7 @@
   background: var(--bubble);
   border: 1px solid var(--window-border);
   border-radius: 999px;
-  box-shadow: var(--popover-shadow);
+  box-shadow: 0 1px 4px var(--shadow);
   font-size: 12px;
   line-height: 1;
   color: var(--muted);

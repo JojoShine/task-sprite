@@ -62,14 +62,14 @@
   --priority-med: #b86e00;
   --priority-low: #3a7ca5;
 
-  /* Shadows */
-  --shadow: rgba(0, 0, 0, 0.16);
+  /* Shadows (bounded within transparent window padding to prevent edge clipping) */
+  --shadow: rgba(0, 0, 0, 0.14);
   --window-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.16),
-    0 2px 6px rgba(0, 0, 0, 0.08);
+    0 4px 10px rgba(0, 0, 0, 0.14),
+    0 1px 3px rgba(0, 0, 0, 0.08);
   --popover-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.14),
-    0 1px 4px rgba(0, 0, 0, 0.08);
+    0 2px 6px rgba(0, 0, 0, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.08);
   --card-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.05);
   --segment-shadow:
     0 1px 2.5px rgba(0, 0, 0, 0.1),
@@ -133,14 +133,14 @@
   --priority-med: #ffb340;
   --priority-low: #6cb4ee;
 
-  --shadow: rgba(0, 0, 0, 0.48);
+  --shadow: rgba(0, 0, 0, 0.36);
   --window-shadow:
-    0 16px 40px rgba(0, 0, 0, 0.52),
-    0 2px 8px rgba(0, 0, 0, 0.28),
+    0 4px 10px rgba(0, 0, 0, 0.36),
+    0 1px 3px rgba(0, 0, 0, 0.22),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
   --popover-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.46),
-    0 1px 4px rgba(0, 0, 0, 0.26),
+    0 2px 6px rgba(0, 0, 0, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.2),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
   --card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.05);
   --segment-shadow:
@@ -203,14 +203,14 @@
     --priority-med: #ffb340;
     --priority-low: #6cb4ee;
 
-    --shadow: rgba(0, 0, 0, 0.48);
+    --shadow: rgba(0, 0, 0, 0.36);
     --window-shadow:
-      0 16px 40px rgba(0, 0, 0, 0.52),
-      0 2px 8px rgba(0, 0, 0, 0.28),
+      0 4px 10px rgba(0, 0, 0, 0.36),
+      0 1px 3px rgba(0, 0, 0, 0.22),
       inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
     --popover-shadow:
-      0 12px 28px rgba(0, 0, 0, 0.46),
-      0 1px 4px rgba(0, 0, 0, 0.26),
+      0 2px 6px rgba(0, 0, 0, 0.34),
+      0 1px 2px rgba(0, 0, 0, 0.2),
       inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
     --card-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.05);
     --segment-shadow:
