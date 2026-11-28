@@ -209,7 +209,7 @@ export function Pet({
             </button>
             <div className="pet-current-actions">
             {waiting && <button className="pet-current-complete pet-resume" aria-label={`继续做当前任务：${focus.title}`} disabled={saving || starting || pausing} onClick={()=>void startTask(focus)}><Play size={13} weight="fill"/>继续做</button>}
-            <button className="pet-current-complete" aria-label={`暂停当前任务：${focus.title}`} title="暂停并保留用时" disabled={saving || starting || pausing} onClick={() => void pauseTask(focus)}>
+            <button className="pet-current-complete pet-current-secondary" aria-label={`暂停当前任务：${focus.title}`} title="暂停并保留用时" disabled={saving || starting || pausing} onClick={() => void pauseTask(focus)}>
               {!pausing && <Pause size={13} weight="fill" />}{pausing ? "暂停中" : "暂停"}
             </button>
             <button

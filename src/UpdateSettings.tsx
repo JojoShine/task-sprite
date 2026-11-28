@@ -111,7 +111,7 @@ export function UpdateSettings({ updater }: { updater: AppUpdater }) {
   if (!version) return null;
   return <div className="app-update" ref={entry}>
     <button type="button" className="update-trigger" aria-label="应用更新" title={`发现新版本 v${version}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <DownloadSimple size={21} weight="regular"/>
+      <DownloadSimple size={18} weight="regular"/>
     </button>
     {open && <section className="identity-card update-popover" role="dialog" aria-label="应用更新">
       <div className="identity-heading"><DownloadSimple size={20} weight="regular"/><strong>应用更新</strong></div>

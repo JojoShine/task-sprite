@@ -1,11 +1,421 @@
-.pet-compact .pet-card { display: none; }
-.pet-compact .pet-count { min-width: 180px; white-space: nowrap; }
-.pet-view .pet-count { display:grid; grid-template-columns:repeat(3,max-content); justify-content:center; gap:0 10px; width:204px; height:34px; left:48px; padding:4px 8px; font-size:14px; line-height:20px; }
-.pet-view .pet-drag { bottom:13px; }
-.pet-current-label.waiting-progress { color:var(--gold); }
-.pet-current-actions .current-pager { gap:1px; }
-.current-pager>span { min-width:31px; }
-.current-pager>button { width:22px; height:26px; }
-.pet-current-actions { gap:6px; }
-.pet-current-actions>.pet-current-complete { width:46px; }
-.pet-current-actions>.pet-resume { width:62px; }
+/* Desktop Pet Floating HUD Cards & Status Capsule (macOS HIG) — Pet sprite stays pixel-art. */
+.pet-view {
+  position: relative;
+  width: 300px;
+  height: auto;
+  min-height: 230px;
+  padding-top: 8px;
+  padding-bottom: 171px;
+  user-select: none;
+}
+
+.pet-card {
+  position: relative;
+  width: 280px;
+  margin-inline: 10px;
+}
+
+.pet-compact .pet-card {
+  display: none;
+}
+
+.pet-drag {
+  position: absolute;
+  bottom: 13px;
+  left: 77.5px;
+  width: 145px;
+  height: 160px;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.pet-drag:active {
+  cursor: grabbing;
+}
+
+.pet-drag .sprite {
+  width: 132px;
+  height: 160px;
+}
+
+/* Floating Task Bubble Stack */
+.speech-stack {
+  position: relative;
+  width: 280px;
+  z-index: 2;
+}
+
+.bubble-back {
+  position: absolute;
+  height: 100%;
+  border: 1px solid var(--window-border);
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+.back-one {
+  inset: 5px 5px auto;
+  background: var(--card-back);
+}
+
+.back-two {
+  inset: 10px 10px auto;
+  background: var(--card-back-deep);
+}
+
+.speech {
+  position: relative;
+  padding: 10px 12px;
+  background: var(--bubble);
+  border: 1px solid var(--window-border);
+  border-radius: 12px;
+  box-shadow: var(--popover-shadow);
+}
+
+.speech::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  right: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--bubble);
+  border-right: 1px solid var(--window-border);
+  border-bottom: 1px solid var(--window-border);
+}
+
+.speech.is-overdue {
+  border-color: color-mix(in srgb, var(--red-solid) 45%, var(--window-border));
+}
+
+.speech.is-overdue::after {
+  border-color: color-mix(in srgb, var(--red-solid) 45%, var(--window-border));
+}
+
+.speech-content {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0;
+}
+
+.speech-content > span {
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--ink);
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.speech-content > small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.speech.is-overdue .speech-content > small {
+  color: var(--red);
+}
+
+/* Floating Active Task Card */
+.pet-current {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  width: 280px;
+  min-height: 54px;
+  padding: 10px 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  text-align: left;
+  background: var(--bubble);
+  border: 1px solid var(--window-border);
+  border-radius: 12px;
+  box-shadow: var(--popover-shadow);
+}
+
+.pet-current-main {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.pet-current-open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.pet-current-title {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.pet-current-open:hover .pet-current-title {
+  color: var(--accent);
+}
+
+/* Status Pill Labels */
+.speech-content > .task-state-label,
+.pet-current-label.task-state-label,
+.pet-overdue-open > .task-state-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.speech-content > .task-state-label {
+  margin-bottom: 5px;
+}
+
+.pet-current-label.waiting-progress {
+  color: var(--yellow);
+  background: var(--yellow-bg);
+}
+
+.speech-content > .task-state-label.is-overdue,
+.pet-overdue-open > .task-state-label.is-overdue {
+  color: var(--red);
+  background: var(--danger-bg);
+}
+
+/* Card Action Buttons & Pagers */
+.bubble-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.bubble-primary-actions,
+.pet-current-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pet-current-complete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 50px;
+  height: 26px;
+  flex-shrink: 0;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--button-text);
+  background: var(--button-bg);
+}
+
+.pet-current-complete:not(:disabled):hover {
+  background: var(--button-hover);
+}
+
+.pet-current-complete.pet-current-secondary {
+  background: var(--control-bg);
+  color: var(--ink);
+}
+
+.pet-current-complete.pet-current-secondary:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+
+.pet-current-complete.pet-start,
+.pet-current-complete.pet-resume {
+  width: auto;
+  min-width: 64px;
+  padding-inline: 9px;
+}
+
+.bubble-pager {
+  position: static;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.bubble-pager > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted);
+  padding: 0;
+}
+
+.bubble-pager > button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.bubble-pager > span {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 28px;
+  text-align: center;
+}
+
+.pet-current-overdue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  color: var(--red);
+}
+
+.pet-overdue-open {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.pet-overdue-open > .pet-overdue-title {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pet-overdue-open > small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--red);
+}
+
+.pet-reminder-notice {
+  margin-bottom: 6px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--yellow-solid) 38%, var(--window-border));
+  background: var(--bubble);
+  box-shadow: var(--popover-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.pet-reminder-notice.is-overdue {
+  border-color: color-mix(in srgb, var(--red-solid) 40%, var(--window-border));
+}
+
+.pet-reminder-notice > span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--yellow);
+}
+
+.pet-reminder-notice.is-overdue > span {
+  color: var(--red);
+}
+
+.pet-reminder-notice > button {
+  border: 0;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.pet-completion-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--red);
+}
+
+/* Floating macOS HUD Status Capsule below Pet */
+.pet-count {
+  position: absolute;
+  z-index: 1;
+  left: 44px;
+  bottom: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  align-items: center;
+  justify-content: center;
+  gap: 0 11px;
+  width: 212px;
+  min-width: 180px;
+  height: 30px;
+  padding: 0 12px;
+  background: var(--bubble);
+  border: 1px solid var(--window-border);
+  border-radius: 999px;
+  box-shadow: var(--popover-shadow);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.pet-count > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pet-count strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pet-count b {
+  color: var(--red);
+  font-weight: 600;
+}

@@ -210,13 +210,13 @@ export function TaskPanel({
           }
         >
           {task.status === "completed" ? (
-            <Check size={15} weight="bold" />
+            <Check size={12} weight="bold" />
           ) : null}
         </button>
         <div className="task-copy">
           <div className="task-title-line">
             <button className="task-title" title={task.title} onClick={() => edit(task)}>{task.title}</button>
-            <button className="task-delete" aria-label={`删除任务 ${task.title}`} title="删除任务" disabled={busy === task.id} onClick={() => void act(task.id, () => api.deleteTask(task.id))}><Trash size={17} /></button>
+            <button className="task-delete" aria-label={`删除任务 ${task.title}`} title="删除任务" disabled={busy === task.id} onClick={() => void act(task.id, () => api.deleteTask(task.id))}><Trash size={15} /></button>
           </div>
           {body && <p className="task-description">{body}</p>}
           <div className="task-bottom">
@@ -243,11 +243,11 @@ export function TaskPanel({
                 disabled={busy === task.id}
                 onClick={() => void act(task.id, () => api.execution(task.id, running ? "idle" : "working"))}
               >
-                {running ? <Pause size={14} weight="fill" /> : <Play size={14} weight="fill" />}
+                {running ? <Pause size={12} weight="fill" /> : <Play size={12} weight="fill" />}
                 {running ? "暂停" : waiting || isTaskPaused(task) ? "继续做" : "开始做"}
               </button>
-              {(running || waiting) && <button aria-label={`${waiting ? "暂停等待" : "等待结果"} ${task.title}`} title="等待结果期间停止执行计时，可同时处理其他任务" disabled={busy === task.id} onClick={() => void act(task.id, () => api.execution(task.id, waiting ? "idle" : "waiting"))}><Hourglass size={14}/>{waiting ? "暂停" : "等待"}</button>}
-              {(running || waiting || workflow.steps.length > 0) && <button className="chain-entry" aria-label={`跟进记录 ${task.title}`} title="记录进展、查看跟进记录" onClick={() => edit(task, true)}><Plus size={13}/>{running || waiting ? "记录进展" : "查看跟进"}{workflow.steps.length ? ` · ${workflow.steps.length}` : ""}</button>}
+              {(running || waiting) && <button aria-label={`${waiting ? "暂停等待" : "等待结果"} ${task.title}`} title="等待结果期间停止执行计时，可同时处理其他任务" disabled={busy === task.id} onClick={() => void act(task.id, () => api.execution(task.id, waiting ? "idle" : "waiting"))}><Hourglass size={12}/>{waiting ? "暂停" : "等待"}</button>}
+              {(running || waiting || workflow.steps.length > 0) && <button className="chain-entry" aria-label={`跟进记录 ${task.title}`} title="记录进展、查看跟进记录" onClick={() => edit(task, true)}><Plus size={12}/>{running || waiting ? "记录进展" : "查看跟进"}{workflow.steps.length ? ` · ${workflow.steps.length}` : ""}</button>}
               <button
                 aria-label={`稍后提醒 ${task.title}`}
                 title="选择30分钟或2小时后再提醒；不改变截止时间，遵守通知和免打扰设置"
@@ -255,7 +255,7 @@ export function TaskPanel({
                   setSnoozing(snoozing === task.id ? null : task.id)
                 }
               >
-                <Clock size={14} />
+                <Clock size={12} />
                 稍后提醒
               </button></>}
               {snoozing === task.id && (
@@ -297,7 +297,7 @@ export function TaskPanel({
           </div>
           <div className="window-actions">
             <UpdateSettings updater={updater} />
-            <button className="pin-button" aria-label={snapshot.settings.panelPinned ? "取消窗口固定" : "固定任务窗口"} title={snapshot.settings.panelPinned ? "取消窗口固定，点击外部收起" : "保持任务窗口打开"} aria-pressed={!!snapshot.settings.panelPinned} disabled={pinBusy} onClick={()=>void togglePin()}><PushPin size={21} weight={snapshot.settings.panelPinned ? "fill" : "regular"}/></button>
+            <button className="pin-button" aria-label={snapshot.settings.panelPinned ? "取消窗口固定" : "固定任务窗口"} title={snapshot.settings.panelPinned ? "取消窗口固定，点击外部收起" : "保持任务窗口打开"} aria-pressed={!!snapshot.settings.panelPinned} disabled={pinBusy} onClick={()=>void togglePin()}><PushPin size={18} weight={snapshot.settings.panelPinned ? "fill" : "regular"}/></button>
             <button
               className="settings-button"
               aria-label="设置"
@@ -306,7 +306,7 @@ export function TaskPanel({
                 setView(view === "settings" ? "tasks" : "settings");
               }}
             >
-              <GearSix size={21} />
+              <GearSix size={18} />
             </button>
           </div>
         </header>
@@ -346,24 +346,26 @@ export function TaskPanel({
                 </span>
               </div>
               <div className="list-tabs">
-                <button
-                  className={filter === "todo" ? "active" : ""}
-                  onClick={() => setFilter("todo")}
-                >
-                  待办 {todos.length}
-                </button>
-                <button className={filter === "progress" ? "active" : ""} onClick={() => setFilter("progress")}>进行中 {inProgress.length}</button>
-                <button
-                  className={completed ? "active" : ""}
-                  onClick={() => setFilter("completed")}
-                >
-                  已完成 {snapshot.tasks.length - todos.length}
-                </button>
+                <div className="segmented-tabs">
+                  <button
+                    className={filter === "todo" ? "active" : ""}
+                    onClick={() => setFilter("todo")}
+                  >
+                    待办 {todos.length}
+                  </button>
+                  <button className={filter === "progress" ? "active" : ""} onClick={() => setFilter("progress")}>进行中 {inProgress.length}</button>
+                  <button
+                    className={completed ? "active" : ""}
+                    onClick={() => setFilter("completed")}
+                  >
+                    已完成 {snapshot.tasks.length - todos.length}
+                  </button>
+                </div>
                 <button
                   className="text-button add-small"
                   onClick={() => edit()}
                 >
-                  <Plus size={16} />
+                  <Plus size={14} weight="bold" />
                   新增
                 </button>
               </div>
@@ -440,7 +442,7 @@ export function TaskPanel({
         <footer className="panel-bottom-bar">
           {quitError && <span role="alert" title={quitError}>{quitError}</span>}
           <a className="powered-by" href="https://tbtparent.me" onClick={event => { event.preventDefault(); void api.openWebsite().catch(e => setQuitError(message(e))); }}>Powered by TBTParent</a>
-          <button className="text-button icon-text" aria-label="退出 Task Sprite" disabled={quitting} onClick={() => void quit()}><SignOut size={15}/>{quitting ? "正在退出…" : "退出 Task Sprite"}</button>
+          <button className="text-button icon-text" aria-label="退出 Task Sprite" disabled={quitting} onClick={() => void quit()}><SignOut size={14}/>{quitting ? "正在退出…" : "退出 Task Sprite"}</button>
         </footer>
       </div>
     </div>
