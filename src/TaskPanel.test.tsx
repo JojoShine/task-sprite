@@ -220,6 +220,28 @@ it("fits all new task fields when opened from a short task list", () => {
   expect(screen.getByRole("button", { name: "保存任务" }).closest(".editor-scroll")).toBeNull();
 });
 
+it("fits an existing task editor to its actual content height instead of stretching to the limit", () => {
+  vi.stubGlobal("innerHeight", 740);
+  vi.stubGlobal("ResizeObserver", class {
+    observe(node: Element) {
+      if (!node.classList.contains("editor")) return;
+      window.innerHeight = 520;
+      Object.defineProperty(node.parentElement, "clientHeight", { value: 380 });
+      Object.defineProperty(node, "scrollHeight", { value: 360 });
+      Object.defineProperties(node.querySelector(".editor-scroll"), {
+        clientHeight: { value: 260 },
+        scrollHeight: { value: 260 },
+      });
+    }
+    disconnect() {}
+  });
+  const task = { id: "edit-fit", title: "短任务编辑", description: "", priority: "high" as const, status: "todo" as const, dueDate: null, dueTime: null, createdAt: "2026-11-28", updatedAt: "2026-11-28", completedAt: null };
+  render(<TaskPanel snapshot={{ ...snapshot, tasks: [task] }} onSnapshot={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "短任务编辑" }));
+
+  expect(api.resizePanel).toHaveBeenLastCalledWith(500);
+});
+
 it("keeps the free task panel and settings free of payment entries", () => {
   render(<TaskPanel snapshot={snapshot} onSnapshot={() => {}} />);
   expect(screen.queryByRole("button", {name:"年卡与云服务"})).toBeNull();

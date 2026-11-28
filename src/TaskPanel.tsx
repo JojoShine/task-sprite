@@ -91,7 +91,7 @@ export function TaskPanel({
       requestedHeight.current = next;
       if (api.resizePanel) void api.resizePanel(next).catch(() => { requestedHeight.current = 0; });
     };
-    if (view === "wardrobe" || (view === "editor" && !editing)) {
+    if (view === "wardrobe" || view === "editor") {
       const content = shell.current?.querySelector<HTMLElement>(view === "wardrobe" ? ".wardrobe" : ".editor");
       const area = shell.current?.querySelector<HTMLElement>(".panel-content");
       if (!content || !area || typeof ResizeObserver === "undefined") return;
@@ -311,7 +311,7 @@ export function TaskPanel({
           </div>
         </header>
         {pinError && <p className="pin-error" role="alert">{pinError}</p>}
-        <div className={`panel-content ${view === "editor" && !editing ? "editor-view" : ""} ${view === "tasks" && listed.length === 0 ? "empty-view" : view === "tasks" ? "paged-view" : ""} ${notificationWarning ? "has-notice" : ""}`}>
+        <div className={`panel-content ${view === "editor" ? "editor-view" : ""} ${view === "tasks" && listed.length === 0 ? "empty-view" : view === "tasks" ? "paged-view" : ""} ${notificationWarning ? "has-notice" : ""}`}>
           {view === "wardrobe" ? <Wardrobe customPet={Boolean(snapshot.customPetPng)} looksExpiresAt={snapshot.looksExpiresAt} onActivate={() => setView("settings")} settings={snapshot.settings} onChange={onSnapshot} onClose={() => setView("settings")} /> : view === "editor" ? (
             <TaskEditor
               key={editing?.id ?? "new"}
