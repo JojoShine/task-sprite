@@ -496,36 +496,22 @@ h3 {
   border-color: var(--border);
 }
 
-.task-page .task-row.is-overdue,
-.task-page .task-row.is-upcoming {
-  padding-left: 14px;
-}
-
-.task-page .task-row.is-overdue::before,
-.task-page .task-row.is-upcoming::before {
-  content: "";
-  position: absolute;
-  left: 4px;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 999px;
-}
-
-.task-page .task-row.is-overdue::before {
-  background: var(--red-solid);
-}
-
 .task-page .task-row.is-overdue {
-  border-color: color-mix(in srgb, var(--red-solid) 24%, var(--card-border));
+  background: color-mix(in srgb, var(--card-bg) 94%, var(--red-solid) 6%);
+  border-color: color-mix(in srgb, var(--red-solid) 32%, var(--card-border));
 }
 
-.task-page .task-row.is-upcoming::before {
-  background: var(--yellow-solid);
+.task-page .task-row.is-overdue:hover {
+  border-color: color-mix(in srgb, var(--red-solid) 48%, var(--card-border));
 }
 
 .task-page .task-row.is-upcoming {
-  border-color: color-mix(in srgb, var(--yellow-solid) 28%, var(--card-border));
+  background: color-mix(in srgb, var(--card-bg) 95%, var(--yellow-solid) 5%);
+  border-color: color-mix(in srgb, var(--yellow-solid) 30%, var(--card-border));
+}
+
+.task-page .task-row.is-upcoming:hover {
+  border-color: color-mix(in srgb, var(--yellow-solid) 46%, var(--card-border));
 }
 
 .task-row.is-reminded {

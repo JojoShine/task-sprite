@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.13",
-  "releaseNotes": "桌面界面全面升级 Apple 风格，采用极简黑白控件与清爽红黄状态层级，优化弹窗与编辑区布局。",
+  "version": "0.2.14",
+  "releaseNotes": "优化临期与逾期任务卡片样式，去掉左侧突兀竖线并统一柔和语义底色与左对齐。",
   "private": true,
   "type": "module",
   "scripts": {
