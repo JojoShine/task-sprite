@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncTask {
     #[serde(flatten)]
@@ -15,6 +15,38 @@ pub struct SyncTask {
     pub execution_state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_ups: Option<Vec<crate::store::TaskStep>>,
+    #[serde(skip)]
+    pub project_tag_omitted: bool,
+}
+impl<'de> Deserialize<'de> for SyncTask {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RawSyncTask {
+            #[serde(flatten)]
+            task: Task,
+            in_progress: bool,
+            #[serde(default)]
+            execution_state: Option<String>,
+            #[serde(default)]
+            follow_ups: Option<Vec<crate::store::TaskStep>>,
+        }
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let project_tag_omitted = value
+            .as_object()
+            .is_none_or(|obj| !obj.contains_key("projectTag"));
+        let raw: RawSyncTask =
+            serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+        Ok(SyncTask {
+            task: raw.task,
+            in_progress: raw.in_progress,
+            execution_state: raw.execution_state,
+            follow_ups: raw.follow_ups,
+            project_tag_omitted,
+        })
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +132,21 @@ fn valid_pet_png(png: &str) -> bool {
 
 fn encode(value: &impl Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(err)
+}
+fn baseline_matches(baseline: &str, payload: &str) -> bool {
+    if baseline == payload {
+        return true;
+    }
+    if let (Ok(mut base_val), Ok(pay_val)) = (
+        serde_json::from_str::<serde_json::Value>(baseline),
+        serde_json::from_str::<serde_json::Value>(payload),
+    ) {
+        if let Some(obj) = base_val.as_object_mut() {
+            obj.entry("projectTag").or_insert(serde_json::Value::Null);
+        }
+        return base_val == pay_val;
+    }
+    false
 }
 impl Store {
     pub fn sync_initialize(&self) -> Result<()> {
@@ -195,6 +242,7 @@ impl Store {
                         execution_state: Some(if active { state } else { "idle" }.into()),
                         follow_ups: Some(snapshot.workflows.get(&task.id).map(|w|w.steps.clone()).unwrap_or_default()),
                         task,
+                        project_tag_omitted: false,
                     },
                 )
             })
@@ -238,7 +286,7 @@ impl Store {
                 if encode(&old.task)? == payload {
                     continue;
                 }
-            } else if payload == baseline {
+            } else if baseline_matches(&baseline, &payload) {
                 continue;
             }
             let mutation = Mutation {
@@ -382,7 +430,16 @@ impl Store {
                     .iter()
                     .find(|c| c.task_id == result.task_id && c.revision == revision);
                 let baseline = if let Some(change) = accepted {
-                    encode(&change.task)?
+                    if change.task.as_ref().is_some_and(|t| t.project_tag_omitted) {
+                        let mut merged = change.task.clone();
+                        if let (Some(target), Some(sent)) = (&mut merged, &pending.task) {
+                            target.task.project_tag = sent.task.project_tag.clone();
+                            target.project_tag_omitted = false;
+                        }
+                        encode(&merged)?
+                    } else {
+                        encode(&change.task)?
+                    }
                 } else if pending.mutation_id == result.mutation_id {
                     encode(&pending.task)?
                 } else {
@@ -451,8 +508,8 @@ impl Store {
             {
                 continue;
             }
-            apply_change(&tx, &change, &mut settings)?;
-            tx.execute("INSERT INTO sync_rows(id,revision,baseline) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,baseline=excluded.baseline",params![change.task_id,change.revision,encode(&change.task)?]).map_err(err)?;
+            let applied = apply_change(&tx, &change, &mut settings)?;
+            tx.execute("INSERT INTO sync_rows(id,revision,baseline) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,baseline=excluded.baseline",params![change.task_id,change.revision,encode(&applied)?]).map_err(err)?;
         }
         tx.execute(
             "UPDATE settings SET payload=?1 WHERE id=1",
@@ -487,14 +544,17 @@ impl Store {
         let queue_local = result.reason.as_deref() == Some("another_task_in_progress");
         let mut settings = self.snapshot()?.settings;
         let tx = self.conn.transaction().map_err(err)?;
-        if queue_local {
+        let resolved_baseline = if queue_local {
             if settings.focus_id.as_deref() == Some(id) {
                 settings.focus_id = None;
             }
             // Cloud can queue its single focus without stopping parallel local work.
+            remote.task.clone()
         } else if !keep_local {
-            apply_change(&tx, &remote, &mut settings)?;
-        }
+            apply_change(&tx, &remote, &mut settings)?
+        } else {
+            remote.task.clone()
+        };
         if !keep_local || queue_local {
             if let Some(active) = result.active_task {
                 let dirty: bool = tx
@@ -507,14 +567,14 @@ impl Store {
                     .map_err(err)?
                     .unwrap_or(false);
                 if !dirty {
-                    apply_change(&tx, &active, &mut settings)?;
-                    tx.execute("INSERT INTO sync_rows(id,revision,baseline) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,baseline=excluded.baseline",params![active.task_id,active.revision,encode(&active.task)?]).map_err(err)?;
+                    let applied_active = apply_change(&tx, &active, &mut settings)?;
+                    tx.execute("INSERT INTO sync_rows(id,revision,baseline) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,baseline=excluded.baseline",params![active.task_id,active.revision,encode(&applied_active)?]).map_err(err)?;
                 }
             }
         }
         tx.execute(
             "UPDATE sync_rows SET revision=?1,baseline=?2,pending=NULL,conflict=NULL WHERE id=?3",
-            params![remote.revision, encode(&remote.task)?, id],
+            params![remote.revision, encode(&resolved_baseline)?, id],
         )
         .map_err(err)?;
         tx.execute(
@@ -529,7 +589,7 @@ fn apply_change(
     tx: &rusqlite::Transaction<'_>,
     change: &Change,
     settings: &mut crate::store::Settings,
-) -> Result<()> {
+) -> Result<Option<SyncTask>> {
     if settings.focus_id.as_deref() == Some(&change.task_id) {
         settings.focus_id = None;
     }
@@ -543,14 +603,21 @@ fn apply_change(
         .map_err(err)?;
         tx.execute("DELETE FROM tasks WHERE id=?1", [&change.task_id])
             .map_err(err)?;
-        return Ok(());
+        return Ok(None);
     }
     let synced = change.task.as_ref().ok_or("同步响应缺少任务")?;
     let mut task = synced.task.clone();
     let workflow: Option<String> = tx.query_row("SELECT state FROM task_workflows WHERE task_id=?1", [&task.id], |r| r.get(0)).optional().map_err(err)?;
     let locally_active = task.status != "completed" && synced.execution_state.is_none() && workflow.as_deref().is_some_and(|state| ["working", "waiting"].contains(&state));
-    let previous: Option<(String, Option<String>)> = tx.query_row("SELECT activity_log,started_at FROM tasks WHERE id=?1", [&task.id], |r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(err)?;
-    if let Some((raw, started)) = previous {
+    let previous: Option<(String, Option<String>, Option<String>)> = tx.query_row("SELECT activity_log,started_at,project_tag FROM tasks WHERE id=?1", [&task.id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(err)?;
+    let local_project_tag = previous.as_ref().and_then(|(_, _, tag)| tag.clone());
+    if synced.project_tag_omitted {
+        task.project_tag = local_project_tag;
+    } else {
+        task.project_tag = crate::store::normalize_project_tag(task.project_tag.as_deref())
+            .map_err(|_| "云端项目标签格式无效")?;
+    }
+    if let Some((raw, started, _)) = previous {
         let previous: Vec<ActivityEvent> = serde_json::from_str(&raw).map_err(err)?;
         // The accepted remote sequence is causal even when device clocks change.
         // Retain every server event. Dropping legacy pause/resume events made
@@ -590,7 +657,7 @@ fn apply_change(
         tx.execute("DELETE FROM snoozes WHERE task_id=?1",[&t.id]).map_err(err)?;
         tx.execute("DELETE FROM deadline_delivered WHERE task_id=?1",[&t.id]).map_err(err)?;
     }
-    tx.execute("INSERT INTO tasks(id,title,description,priority,status,due_date,due_time,created_at,updated_at,completed_at,started_at,category,activity_log) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,priority=excluded.priority,status=excluded.status,due_date=excluded.due_date,due_time=excluded.due_time,created_at=excluded.created_at,updated_at=excluded.updated_at,completed_at=excluded.completed_at,started_at=excluded.started_at,category=excluded.category,activity_log=excluded.activity_log",params![t.id,t.title,t.description,t.priority,t.status,t.due_date,t.due_time,t.created_at,t.updated_at,t.completed_at,t.started_at,t.category,encode(&t.activity_log)?]).map_err(err)?;
+    tx.execute("INSERT INTO tasks(id,title,description,priority,status,due_date,due_time,created_at,updated_at,completed_at,started_at,category,activity_log,project_tag) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,priority=excluded.priority,status=excluded.status,due_date=excluded.due_date,due_time=excluded.due_time,created_at=excluded.created_at,updated_at=excluded.updated_at,completed_at=excluded.completed_at,started_at=excluded.started_at,category=excluded.category,activity_log=excluded.activity_log,project_tag=excluded.project_tag",params![t.id,t.title,t.description,t.priority,t.status,t.due_date,t.due_time,t.created_at,t.updated_at,t.completed_at,t.started_at,t.category,encode(&t.activity_log)?,t.project_tag]).map_err(err)?;
     if synced.in_progress && t.status == "todo" {
         settings.focus_id = Some(t.id.clone())
     } else if settings.focus_id.as_deref() == Some(t.id.as_str()) { settings.focus_id = None; }
@@ -610,5 +677,8 @@ fn apply_change(
         tx.execute("DELETE FROM snoozes WHERE task_id=?1", [&t.id])
             .map_err(err)?;
     }
-    Ok(())
+    let mut baseline = synced.clone();
+    baseline.task.project_tag = task.project_tag;
+    baseline.project_tag_omitted = false;
+    Ok(Some(baseline))
 }

@@ -479,3 +479,24 @@ it("keeps an available update icon immediately to the left of the pin on tasks a
   expect(screen.queryByLabelText("每日集中提醒时间")).toBeNull();
   expect(screen.queryByText(/每天集中提醒今天到期和已延期的任务一次/)).toBeNull();
 });
+
+it("displays project badges on task cards and passes existing projects into TaskEditor for reuse", () => {
+  const tagged = {
+    id: "proj-1",
+    title: "核心需求开发",
+    description: "",
+    category: "work" as const,
+    projectTag: "项目 A",
+    priority: "high" as const,
+    status: "todo" as const,
+    dueDate: null,
+    dueTime: null,
+    createdAt: "2026-11-28T09:00:00Z",
+    updatedAt: "2026-11-28T09:00:00Z",
+    completedAt: null,
+  };
+  render(<TaskPanel snapshot={{ ...snapshot, tasks: [tagged] }} onSnapshot={() => {}} />);
+  expect(screen.getByLabelText("项目 项目 A")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "新增" }));
+  expect(screen.getByRole("button", { name: "项目 A" })).toBeTruthy();
+});

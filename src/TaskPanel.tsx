@@ -17,7 +17,7 @@ import {
 import { useState, useRef, useEffect } from "react";
 import type { Snapshot, Task, VisualState } from "./types";
 import { api, message } from "./api";
-import { localDay, daysOverdue, groupTasks, isQuietTime } from "./domain";
+import { localDay, daysOverdue, groupTasks, isQuietTime, extractProjectTags } from "./domain";
 import { deadlineLabel, isTaskOverdue, isTaskUpcoming } from "./deadlines";
 import { renderedPet } from "./looks";
 import { Sprite } from "./Pet";
@@ -222,6 +222,7 @@ export function TaskPanel({
           <div className="task-bottom">
           <div className="task-meta">
             <span className={`priority-badge priority-${task.priority}`} aria-label={`${({high:"高",med:"中",low:"低"})[task.priority]}优先级`}><Flag size={12} weight={task.priority === "high" ? "fill" : "regular"}/>{({high:"高",med:"中",low:"低"})[task.priority]}优先级</span>
+            {task.projectTag && <span className="project-badge" aria-label={`项目 ${task.projectTag}`}>{task.projectTag}</span>}
             {(running || waiting) && <span className={`execution-badge ${workflow.state}`}>{waiting ? "等待结果" : "执行中"}</span>}
             <span
               className={task.status === "todo" ? overdue ? "overdue" : upcoming ? "upcoming" : "" : ""}
@@ -316,6 +317,7 @@ export function TaskPanel({
             <TaskEditor
               key={editing?.id ?? "new"}
               task={editing}
+              existingProjects={extractProjectTags(snapshot.tasks)}
               focusChain={focusChain}
               workflow={editing ? taskWorkflow(snapshot, editing) : undefined}
               onAppendStep={editing ? async content => { onSnapshot(await api.appendStep(editing.id, content)); } : undefined}

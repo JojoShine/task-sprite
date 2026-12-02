@@ -15,6 +15,7 @@ fn input(title: &str, date: Option<&str>) -> TaskInput {
         due_date: date.map(str::to_owned),
         due_time: None,
         category: None,
+        project_tag: None,
     }
 }
 #[test]
@@ -292,7 +293,7 @@ fn version_one_migration_preserves_tasks_settings_and_creates_backup() {
         s.conn
             .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
             .unwrap(),
-        5
+        6
     );
     assert!(std::fs::read_dir(d.path())
         .unwrap()
@@ -444,7 +445,7 @@ fn csv_exports_every_task_attribute_and_handles_spreadsheet_text() {
     s.save_task(done).unwrap();
     let snap = s.snapshot().unwrap();
     let csv = crate::export::tasks_csv(&snap);
-    assert!(csv.starts_with("\u{feff}\"任务ID\",\"任务标题\",\"任务说明\",\"优先级\",\"状态\",\"创建时间\",\"更新时间\",\"计划完成日期\",\"计划完成时段\",\"计划完成时间\",\"开始时间\",\"实际完成时间\",\"任务用时（分钟）\",\"任务用时（时:分）\",\"任务标签\",\"是否当前任务\",\"任务活动历史\"\r\n"));
+    assert!(csv.starts_with("\u{feff}\"任务ID\",\"任务标题\",\"任务说明\",\"优先级\",\"状态\",\"创建时间\",\"更新时间\",\"计划完成日期\",\"计划完成时段\",\"计划完成时间\",\"开始时间\",\"实际完成时间\",\"任务用时（分钟）\",\"任务用时（时:分）\",\"任务标签\",\"是否当前任务\",\"任务活动历史\",\"项目标签\"\r\n"));
     assert!(csv.contains(&format!("\"{}\",\"'=HYPERLINK(恶意公式)\"", todo.id)));
     assert!(csv.contains("\"一行,带逗号\n第二行\"\"引号\"\"\""));
     assert!(csv.contains("\"高\",\"待办\""));
@@ -695,7 +696,7 @@ fn version_two_migration_preserves_tasks_and_unknown_start_times() {
     let mut store = Store::open(&path).unwrap();
     let task = store.save_task(input("旧版任务", None)).unwrap();
     store.set_focus(Some(task.id.clone())).unwrap();
-    store.conn.execute_batch("ALTER TABLE tasks DROP COLUMN activity_log; ALTER TABLE tasks DROP COLUMN category; ALTER TABLE tasks DROP COLUMN started_at; PRAGMA user_version=2;").unwrap();
+    store.conn.execute_batch("ALTER TABLE tasks DROP COLUMN project_tag; ALTER TABLE tasks DROP COLUMN activity_log; ALTER TABLE tasks DROP COLUMN category; ALTER TABLE tasks DROP COLUMN started_at; PRAGMA user_version=2;").unwrap();
     drop(store);
     let store = Store::open(&path).unwrap();
     let snapshot = store.snapshot().unwrap();
@@ -766,10 +767,10 @@ fn unacknowledged_edit_survives_downloads_then_newer_cloud_revision_wins() {
     let mut store=Store::memory().unwrap();store.sync_link("a").unwrap();store.sync_enable().unwrap();
     let task=store.save_task(input("local",None)).unwrap();let sent=store.sync_request().unwrap();
     let mut remote_task=task.clone();remote_task.title="cloud v1".into();
-    let remote=Change{task_id:task.id.clone(),revision:1,deleted:false,task:Some(SyncTask{task:remote_task.clone(),in_progress:false,execution_state:None,follow_ups:None})};
+    let remote=Change{task_id:task.id.clone(),revision:1,deleted:false,task:Some(SyncTask{task:remote_task.clone(),in_progress:false,execution_state:None,follow_ups:None,project_tag_omitted:false})};
     store.sync_apply(SyncResponse{results:vec![MutationResult{mutation_id:sent.mutations[0].mutation_id.clone(),task_id:task.id.clone(),status:"conflict".into(),revision:None,reason:Some("revision_changed".into()),remote:Some(remote.clone()),active_task:None}],changes:vec![remote],cursor:1,has_more:false}).unwrap();
     remote_task.title="cloud v2".into();
-    store.sync_apply(SyncResponse{results:vec![],changes:vec![Change{task_id:task.id.clone(),revision:2,deleted:false,task:Some(SyncTask{task:remote_task,in_progress:false,execution_state:None,follow_ups:None})}],cursor:2,has_more:false}).unwrap();
+    store.sync_apply(SyncResponse{results:vec![],changes:vec![Change{task_id:task.id.clone(),revision:2,deleted:false,task:Some(SyncTask{task:remote_task,in_progress:false,execution_state:None,follow_ups:None,project_tag_omitted:false})}],cursor:2,has_more:false}).unwrap();
     assert_eq!(store.snapshot().unwrap().tasks[0].title,"local");
     let sent=store.sync_request().unwrap().mutations.remove(0);
     let mut newest=sent.task.unwrap(); newest.task.title="cloud v3".into();
@@ -782,7 +783,7 @@ fn active_conflict_keeps_a_new_offline_task_in_the_queue() {
     let mut store=Store::memory().unwrap();store.sync_link("a").unwrap();store.sync_enable().unwrap();
     let task=store.save_task(input("offline work",None)).unwrap();store.set_focus(Some(task.id.clone())).unwrap();let sent=store.sync_request().unwrap();
     let mut active=task.clone();active.id="cloud-active".into();active.title="cloud work".into();
-    let active=Change{task_id:active.id.clone(),revision:1,deleted:false,task:Some(SyncTask{task:active,in_progress:true,execution_state:None,follow_ups:None})};
+    let active=Change{task_id:active.id.clone(),revision:1,deleted:false,task:Some(SyncTask{task:active,in_progress:true,execution_state:None,follow_ups:None,project_tag_omitted:false})};
     store.sync_apply(SyncResponse{results:vec![MutationResult{mutation_id:sent.mutations[0].mutation_id.clone(),task_id:task.id.clone(),status:"conflict".into(),revision:None,reason:Some("another_task_in_progress".into()),remote:Some(Change{task_id:task.id.clone(),revision:0,deleted:true,task:None}),active_task:Some(active.clone())}],changes:vec![active],cursor:1,has_more:false}).unwrap();
     let snapshot=store.snapshot().unwrap();
     assert!(snapshot.tasks.iter().any(|t|t.title=="offline work"));
@@ -812,7 +813,7 @@ fn version_three_migration_preserves_timing_and_focus_before_adding_labels() {
     let dir=tempfile::tempdir().unwrap();let path=dir.path().join("version-three.db");
     let mut store=Store::open(&path).unwrap();let task=store.save_task(input("original work",None)).unwrap();store.set_focus(Some(task.id.clone())).unwrap();
     let started=store.snapshot().unwrap().tasks[0].started_at.clone();
-    store.conn.execute_batch("ALTER TABLE tasks DROP COLUMN activity_log; ALTER TABLE tasks DROP COLUMN category; PRAGMA user_version=3;").unwrap();drop(store);
+    store.conn.execute_batch("ALTER TABLE tasks DROP COLUMN project_tag; ALTER TABLE tasks DROP COLUMN activity_log; ALTER TABLE tasks DROP COLUMN category; PRAGMA user_version=3;").unwrap();drop(store);
     let store=Store::open(&path).unwrap();let snapshot=store.snapshot().unwrap();
     assert_eq!(snapshot.tasks[0].started_at,started);assert_eq!(snapshot.settings.focus_id,Some(task.id));assert!(snapshot.tasks[0].category.is_none());
 }
@@ -936,7 +937,7 @@ fn version_four_upgrade_preserves_fields_and_seeds_only_known_history() {
     let mut store=Store::open(&path).unwrap();let task=store.save_task(input("legacy",None)).unwrap();
     store.conn.execute("UPDATE tasks SET started_at='2026-11-13T01:00:00Z',completed_at='2026-11-13T02:00:00Z',status='completed' WHERE id=?1",[&task.id]).unwrap();
     let mut expected=serde_json::to_value(&store.snapshot().unwrap().tasks[0]).unwrap(); expected.as_object_mut().unwrap().remove("activityLog");
-    store.conn.execute_batch("ALTER TABLE tasks DROP COLUMN activity_log; PRAGMA user_version=4;").unwrap();
+    store.conn.execute_batch("ALTER TABLE tasks DROP COLUMN project_tag; ALTER TABLE tasks DROP COLUMN activity_log; PRAGMA user_version=4;").unwrap();
     drop(store);
     let mut store=Store::open(&path).unwrap();let old=store.snapshot().unwrap().tasks.remove(0);
     let mut actual=serde_json::to_value(&old).unwrap(); actual.as_object_mut().unwrap().remove("activityLog"); assert_eq!(actual,expected);
@@ -1194,4 +1195,328 @@ fn custom_pet_pose_cache_replaces_and_clears_poses_with_the_base_image() {
     store.sync_cache_pet("", "", None).unwrap();
     let snapshot = store.snapshot().unwrap();
     assert!(snapshot.custom_pet_png.is_none() && snapshot.custom_pet_poses.is_none());
+}
+
+#[test]
+fn version_five_migration_preserves_tasks_and_adds_project_tag() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v5.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut work = input("已有任务", Some("2026-11-20"));
+    work.category = Some("work".into());
+    let saved = store.save_task(work).unwrap();
+    store
+        .conn
+        .execute_batch("ALTER TABLE tasks DROP COLUMN project_tag; PRAGMA user_version=5;")
+        .unwrap();
+    drop(store);
+
+    let mut migrated = Store::open(&path).unwrap();
+    assert_eq!(
+        migrated
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        6
+    );
+    let snapshot = migrated.snapshot().unwrap();
+    assert_eq!(snapshot.tasks.len(), 1);
+    assert_eq!(snapshot.tasks[0].id, saved.id);
+    assert_eq!(snapshot.tasks[0].category.as_deref(), Some("work"));
+    assert!(snapshot.tasks[0].project_tag.is_none());
+    assert!(std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .any(|e| e.file_name().to_string_lossy().contains("backup")));
+
+    let mut tagged = input("已有任务", Some("2026-11-20"));
+    tagged.id = Some(saved.id);
+    tagged.category = Some("work".into());
+    tagged.project_tag = Some("  项目 A  ".into());
+    let updated = migrated.save_task(tagged).unwrap();
+    assert_eq!(updated.project_tag.as_deref(), Some("项目 A"));
+}
+
+#[test]
+fn project_tags_normalize_validate_persist_and_extract_reusable_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("projects.db");
+    let mut store = Store::open(&path).unwrap();
+
+    let mut a1 = input("任务一", None);
+    a1.category = Some("work".into());
+    a1.project_tag = Some("  项目 A  ".into());
+    let t1 = store.save_task(a1).unwrap();
+    assert_eq!(t1.project_tag.as_deref(), Some("项目 A"));
+    assert_eq!(t1.category.as_deref(), Some("work"));
+
+    let mut b1 = input("任务二", None);
+    b1.project_tag = Some("项目 B".into());
+    let _t2 = store.save_task(b1).unwrap();
+
+    let mut empty = input("空白归并为无项目", None);
+    empty.project_tag = Some("   ".into());
+    let t3 = store.save_task(empty).unwrap();
+    assert!(t3.project_tag.is_none());
+
+    // Invalid tags rejected without altering stored tasks
+    let mut too_long = input("超长标签", None);
+    too_long.project_tag = Some("项".repeat(41));
+    assert!(store.save_task(too_long).is_err());
+
+    let mut multiline = input("换行标签", None);
+    multiline.project_tag = Some("项目\nA".into());
+    assert!(store.save_task(multiline).is_err());
+
+    let tags = store.project_tags().unwrap();
+    assert_eq!(tags.len(), 2);
+    assert!(tags.contains(&"项目 A".to_string()));
+    assert!(tags.contains(&"项目 B".to_string()));
+
+    // Survives reopen and CSV export
+    drop(store);
+    let reopened = Store::open(&path).unwrap();
+    let snapshot = reopened.snapshot().unwrap();
+    assert_eq!(
+        snapshot.tasks.iter().find(|t| t.id == t1.id).unwrap().project_tag.as_deref(),
+        Some("项目 A")
+    );
+    let csv = crate::export::tasks_csv(&snapshot);
+    assert!(csv.contains("\"项目标签\""));
+    assert!(csv.contains("\"项目 A\""));
+}
+
+#[test]
+fn project_tag_sync_preserves_legacy_omitted_field_and_honors_explicit_clear() {
+    use crate::sync_store::*;
+    let mut store = Store::memory().unwrap();
+    store.sync_link("workspace-projects").unwrap();
+    store.sync_enable().unwrap();
+
+    // 1. Create local task with project A and upload
+    let mut item = input("带项目任务", None);
+    item.category = Some("work".into());
+    item.project_tag = Some("项目 A".into());
+    let saved = store.save_task(item).unwrap();
+    let req = store.sync_request().unwrap();
+    assert_eq!(req.mutations.len(), 1);
+    let req_json = serde_json::to_value(&req.mutations[0].task).unwrap();
+    assert_eq!(req_json["projectTag"], "项目 A");
+    assert_eq!(req_json["category"], "work");
+
+    // Acknowledge upload
+    let ack_change = Change {
+        task_id: saved.id.clone(),
+        revision: 1,
+        deleted: false,
+        task: req.mutations[0].task.clone(),
+    };
+    store
+        .sync_apply(SyncResponse {
+            results: vec![MutationResult {
+                mutation_id: req.mutations[0].mutation_id.clone(),
+                task_id: saved.id.clone(),
+                status: "accepted".into(),
+                revision: Some(1),
+                reason: None,
+                remote: None,
+                active_task: None,
+            }],
+            changes: vec![ack_change],
+            cursor: 1,
+            has_more: false,
+        })
+        .unwrap();
+
+    // 2. Remote legacy payload OMITS "projectTag" key -> local "项目 A" MUST be preserved
+    let legacy_response: SyncResponse = serde_json::from_value(serde_json::json!({
+        "results": [],
+        "changes": [{
+            "taskId": saved.id,
+            "revision": 2,
+            "deleted": false,
+            "task": {
+                "id": saved.id,
+                "title": "旧端修改标题",
+                "description": "",
+                "category": "work",
+                "priority": "med",
+                "status": "todo",
+                "dueDate": null,
+                "dueTime": null,
+                "createdAt": saved.created_at,
+                "updatedAt": "2026-11-15T01:00:00Z",
+                "completedAt": null,
+                "startedAt": null,
+                "activityLog": [],
+                "inProgress": false,
+                "executionState": "idle",
+                "followUps": []
+            }
+        }],
+        "cursor": 2,
+        "hasMore": false
+    }))
+    .unwrap();
+    assert!(legacy_response.changes[0].task.as_ref().unwrap().project_tag_omitted);
+    store.sync_apply(legacy_response).unwrap();
+    let after_legacy = store.snapshot().unwrap().tasks.remove(0);
+    assert_eq!(after_legacy.title, "旧端修改标题");
+    assert_eq!(after_legacy.project_tag.as_deref(), Some("项目 A"));
+    // No spurious re-upload loop
+    assert!(store.sync_request().unwrap().mutations.is_empty());
+
+    // 3. Remote new payload EXPLICITLY sends "projectTag": null -> local tag MUST be cleared
+    let clear_response: SyncResponse = serde_json::from_value(serde_json::json!({
+        "results": [],
+        "changes": [{
+            "taskId": saved.id,
+            "revision": 3,
+            "deleted": false,
+            "task": {
+                "id": saved.id,
+                "title": "新端清空项目",
+                "description": "",
+                "category": "work",
+                "projectTag": null,
+                "priority": "med",
+                "status": "todo",
+                "dueDate": null,
+                "dueTime": null,
+                "createdAt": saved.created_at,
+                "updatedAt": "2026-11-15T02:00:00Z",
+                "completedAt": null,
+                "startedAt": null,
+                "activityLog": [],
+                "inProgress": false,
+                "executionState": "idle",
+                "followUps": []
+            }
+        }],
+        "cursor": 3,
+        "hasMore": false
+    }))
+    .unwrap();
+    assert!(!clear_response.changes[0].task.as_ref().unwrap().project_tag_omitted);
+    store.sync_apply(clear_response).unwrap();
+    let after_remote_clear = store.snapshot().unwrap().tasks.remove(0);
+    assert_eq!(after_remote_clear.title, "新端清空项目");
+    assert!(after_remote_clear.project_tag.is_none());
+
+    // 4. Local edit sets project B then explicitly clears to None -> outgoing JSON has explicit "projectTag": null
+    let mut set_b = input("新端清空项目", None);
+    set_b.id = Some(saved.id.clone());
+    set_b.category = Some("work".into());
+    set_b.project_tag = Some("项目 B".into());
+    store.save_task(set_b).unwrap();
+    let req_b = store.sync_request().unwrap();
+    store
+        .sync_apply(SyncResponse {
+            results: vec![MutationResult {
+                mutation_id: req_b.mutations[0].mutation_id.clone(),
+                task_id: saved.id.clone(),
+                status: "accepted".into(),
+                revision: Some(4),
+                reason: None,
+                remote: None,
+                active_task: None,
+            }],
+            changes: vec![Change {
+                task_id: saved.id.clone(),
+                revision: 4,
+                deleted: false,
+                task: req_b.mutations[0].task.clone(),
+            }],
+            cursor: 4,
+            has_more: false,
+        })
+        .unwrap();
+
+    let mut clear_local = input("新端清空项目", None);
+    clear_local.id = Some(saved.id.clone());
+    clear_local.category = Some("work".into());
+    clear_local.project_tag = None;
+    store.save_task(clear_local).unwrap();
+    let req_clear = store.sync_request().unwrap();
+    assert_eq!(req_clear.mutations.len(), 1);
+    let clear_json = serde_json::to_value(&req_clear.mutations[0].task).unwrap();
+    assert!(clear_json.as_object().unwrap().contains_key("projectTag"));
+    assert!(clear_json["projectTag"].is_null());
+}
+
+#[test]
+fn offline_project_tag_create_edit_and_clear_reconnect_sync() {
+    use crate::sync_store::*;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("offline-project.db");
+    let task_id = {
+        let mut store = Store::open(&path).unwrap();
+        store.sync_link("workspace-offline").unwrap();
+        store.sync_enable().unwrap();
+        // Offline create with 项目 A
+        let mut t = input("离线项目任务", None);
+        t.project_tag = Some("项目 A".into());
+        let saved = store.save_task(t).unwrap();
+        // Offline edit to 项目 B
+        let mut edit = input("离线项目任务", None);
+        edit.id = Some(saved.id.clone());
+        edit.project_tag = Some("项目 B".into());
+        store.save_task(edit).unwrap();
+        // Offline clear to None
+        let mut clear = input("离线项目任务", None);
+        clear.id = Some(saved.id.clone());
+        clear.project_tag = None;
+        store.save_task(clear).unwrap();
+        saved.id
+    };
+
+    // Reopen and reconnect: outbox emits explicit projectTag: null
+    let mut store = Store::open(&path).unwrap();
+    let req = store.sync_request().unwrap();
+    assert_eq!(req.mutations.len(), 1);
+    assert_eq!(req.mutations[0].task_id, task_id);
+    let sent_json = serde_json::to_value(&req.mutations[0].task).unwrap();
+    assert!(sent_json.as_object().unwrap().contains_key("projectTag"));
+    assert!(sent_json["projectTag"].is_null());
+
+    // Simulate legacy v5 baseline lacking "projectTag" key does NOT trigger spurious upload
+    store
+        .sync_apply(SyncResponse {
+            results: vec![MutationResult {
+                mutation_id: req.mutations[0].mutation_id.clone(),
+                task_id: task_id.clone(),
+                status: "accepted".into(),
+                revision: Some(1),
+                reason: None,
+                remote: None,
+                active_task: None,
+            }],
+            changes: vec![Change {
+                task_id: task_id.clone(),
+                revision: 1,
+                deleted: false,
+                task: req.mutations[0].task.clone(),
+            }],
+            cursor: 1,
+            has_more: false,
+        })
+        .unwrap();
+    let mut legacy_baseline: serde_json::Value = serde_json::from_str(
+        &store
+            .conn
+            .query_row("SELECT baseline FROM sync_rows WHERE id=?1", [&task_id], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap(),
+    )
+    .unwrap();
+    legacy_baseline.as_object_mut().unwrap().remove("projectTag");
+    store
+        .conn
+        .execute(
+            "UPDATE sync_rows SET baseline=?1 WHERE id=?2",
+            rusqlite::params![legacy_baseline.to_string(), &task_id],
+        )
+        .unwrap();
+    assert!(store.sync_request().unwrap().mutations.is_empty());
 }

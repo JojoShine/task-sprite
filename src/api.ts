@@ -24,9 +24,9 @@ export const api = {
   snapshot: () => invoke<Snapshot>("get_snapshot"),
   deleteTask: (id: string) => invoke<Snapshot>("delete_task", { id }),
   exportTasks: () => invoke<string | null>("export_tasks"),
-  save: ({ id, title, description, priority, status, dueDate, dueTime, category }: TaskInput) =>
+  save: ({ id, title, description, priority, status, dueDate, dueTime, category, projectTag }: TaskInput) =>
     invoke<Snapshot>("save_task", {
-      input: { id, title, description, priority, status, dueDate, dueTime, category },
+      input: { id, title, description, priority, status, dueDate, dueTime, category, projectTag: projectTag ?? null },
     }),
   preferences: (
     patch: Partial<

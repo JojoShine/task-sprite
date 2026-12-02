@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.14",
-  "releaseNotes": "优化临期与逾期任务卡片样式，去掉左侧突兀竖线并统一柔和语义底色与左对齐。",
+  "version": "0.2.15",
+  "releaseNotes": "新增可选且可复用的项目标签，支持桌宠与微信小程序双向同步与 CSV 导出，并优化深色模式下的标签与编辑区显示效果。",
   "private": true,
   "type": "module",
   "scripts": {

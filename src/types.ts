@@ -13,6 +13,7 @@ export interface Task {
   title: string;
   description: string;
   category?: "work" | "life" | null;
+  projectTag?: string | null;
   priority: "high" | "med" | "low";
   status: "todo" | "completed";
   dueDate: string | null;
@@ -29,6 +30,7 @@ export type TaskInput = Pick<
 > & {
   id?: string;
   category?: "work" | "life" | null;
+  projectTag?: string | null;
 };
 export interface Settings {
   pet: PetId;

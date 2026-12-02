@@ -14,7 +14,7 @@ fn local_time(value: &str) -> String {
         .unwrap_or_else(|_| value.into())
 }
 pub fn tasks_csv(snapshot: &Snapshot) -> String {
-    let headers = ["任务ID", "任务标题", "任务说明", "优先级", "状态", "创建时间", "更新时间", "计划完成日期", "计划完成时段", "计划完成时间", "开始时间", "实际完成时间", "任务用时（分钟）", "任务用时（时:分）", "任务标签", "是否当前任务", "任务活动历史"];
+    let headers = ["任务ID", "任务标题", "任务说明", "优先级", "状态", "创建时间", "更新时间", "计划完成日期", "计划完成时段", "计划完成时间", "开始时间", "实际完成时间", "任务用时（分钟）", "任务用时（时:分）", "任务标签", "是否当前任务", "任务活动历史", "项目标签"];
     let mut csv = format!("\u{feff}{}\r\n", headers.map(cell).join(","));
     for task in &snapshot.tasks {
         let date = task.due_date.as_deref().unwrap_or("");
@@ -34,6 +34,7 @@ pub fn tasks_csv(snapshot: &Snapshot) -> String {
             match task.category.as_deref() {Some("work")=>"工作",Some("life")=>"生活",_=>""}.into(),
             if snapshot.settings.focus_id.as_deref() == Some(&task.id) { "是" } else { "否" }.into(),
             serde_json::to_string(&task.activity_log).unwrap_or_default(),
+            task.project_tag.clone().unwrap_or_default(),
         ];
         csv.push_str(&values.iter().map(|value| cell(value)).collect::<Vec<_>>().join(","));
         csv.push_str("\r\n");

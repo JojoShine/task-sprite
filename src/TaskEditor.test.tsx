@@ -233,3 +233,64 @@ it('opens the composer when explicitly entering from the task card progress butt
  render(<TaskEditor task={chainTask} focusChain workflow={{state:'working',steps:[]}} onAppendStep={vi.fn()} onSave={vi.fn()} onClose={vi.fn()}/>);
  expect(screen.getByLabelText('本次进展')).toBeTruthy();
 });
+
+it('creates a new project tag, reuses existing projects, explicitly clears, and preserves work/life category', async () => {
+ const save = vi.fn(async () => {});
+ const { unmount } = render(<TaskEditor onSave={save} onClose={() => {}} />);
+ fireEvent.change(screen.getByLabelText('任务内容'), { target: { value: '搭建项目脚手架' } });
+ fireEvent.click(screen.getByRole('radio', { name: '工作标签' }));
+ fireEvent.click(screen.getByRole('button', { name: '添加项目标签' }));
+ fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '  项目 A  ' } });
+ fireEvent.click(screen.getByRole('button', { name: '确定' }));
+ fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
+ await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+  title: '搭建项目脚手架',
+  category: 'work',
+  projectTag: '项目 A',
+ })));
+ unmount();
+
+ // Next time creating a task, 项目 A can be reused with one click
+ save.mockClear();
+ const reuse = render(<TaskEditor existingProjects={['项目 A', '项目 B']} onSave={save} onClose={() => {}} />);
+ fireEvent.change(screen.getByLabelText('任务内容'), { target: { value: '复用项目任务' } });
+ fireEvent.click(screen.getByRole('button', { name: '项目 A' }));
+ fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
+ await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+  title: '复用项目任务',
+  projectTag: '项目 A',
+ })));
+ reuse.unmount();
+
+ // Editing an existing tagged task allows explicit clear -> projectTag: null while keeping category
+ save.mockClear();
+ render(
+  <TaskEditor
+   task={{ ...chainTask, category: 'work', projectTag: '项目 A' }}
+   existingProjects={['项目 A', '项目 B']}
+   onSave={save}
+   onClose={() => {}}
+  />,
+ );
+ fireEvent.click(screen.getByRole('button', { name: '清空项目标签' }));
+ fireEvent.click(screen.getByRole('button', { name: '保存任务' }));
+ await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+  id: 'chain',
+  category: 'work',
+  projectTag: null,
+ })));
+});
+
+it('scrolls the project section into view when opening the input and cancels cleanly on Escape', () => {
+ const scrollIntoView = vi.fn();
+ HTMLElement.prototype.scrollIntoView = scrollIntoView;
+ render(<TaskEditor existingProjects={['项目 A']} onSave={vi.fn()} onClose={vi.fn()} />);
+ fireEvent.click(screen.getByRole('button', { name: '新建项目标签' }));
+ expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+ const input = screen.getByLabelText('项目名称') as HTMLInputElement;
+ expect(document.activeElement).toBe(input);
+ expect(screen.getByRole('button', { name: '确定' }).classList.contains('project-apply-btn')).toBe(true);
+ expect(screen.getByRole('button', { name: '取消' }).classList.contains('project-cancel-btn')).toBe(true);
+ fireEvent.keyDown(input, { key: 'Escape' });
+ expect(screen.queryByLabelText('项目名称')).toBeNull();
+});

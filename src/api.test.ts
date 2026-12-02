@@ -18,7 +18,7 @@ it("sends only editable task fields to the strict native command", async () => {
           "priority",
           "status",
           "dueDate",
-          "dueTime", "category",
+          "dueTime", "category", "projectTag",
         ].includes(k),
     );
     if (extra.length) throw new Error("unknown field " + extra[0]);

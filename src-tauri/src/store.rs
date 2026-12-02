@@ -25,6 +25,8 @@ pub struct Task {
     pub description: String,
     #[serde(default)]
     pub category: Option<String>,
+    #[serde(default)]
+    pub project_tag: Option<String>,
     pub priority: String,
     pub status: String,
     pub due_date: Option<String>,
@@ -46,6 +48,8 @@ pub struct TaskInput {
     pub description: String,
     #[serde(default)]
     pub category: Option<String>,
+    #[serde(default)]
+    pub project_tag: Option<String>,
     pub priority: String,
     pub status: String,
     pub due_date: Option<String>,
@@ -142,10 +146,10 @@ impl Store {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(err)?;
-        if version > 5 {
+        if version > 6 {
             return Err("数据版本高于当前应用，请使用新版应用打开".into());
         }
-        if version < 5 && existed {
+        if version < 6 && existed {
             let mut backup = Connection::open(
                 path.with_extension(format!("backup-{}.db", Utc::now().timestamp_millis())),
             )
@@ -178,6 +182,7 @@ impl Store {
         }
         if version < 4 { tx.execute_batch("ALTER TABLE tasks ADD COLUMN category TEXT;").map_err(err)?; }
         if version < 5 { tx.execute_batch("ALTER TABLE tasks ADD COLUMN activity_log TEXT NOT NULL DEFAULT '[]';").map_err(err)?; }
+        if version < 6 { tx.execute_batch("ALTER TABLE tasks ADD COLUMN project_tag TEXT;").map_err(err)?; }
         tx.execute_batch("CREATE TABLE IF NOT EXISTS local_identity(id INTEGER PRIMARY KEY CHECK(id=1),user_id TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deadline_delivered(task_id TEXT NOT NULL REFERENCES tasks(id),deadline TEXT NOT NULL,PRIMARY KEY(task_id,deadline));").map_err(err)?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS task_workflows(task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,state TEXT NOT NULL CHECK(state IN ('idle','working','waiting')),steps TEXT NOT NULL DEFAULT '[]');").map_err(err)?;
         tx.execute(
@@ -199,7 +204,7 @@ impl Store {
         )
         .map_err(err)?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS sync_pet(id TEXT PRIMARY KEY,png TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sync_pet_poses(id TEXT PRIMARY KEY,payload TEXT NOT NULL);").map_err(err)?;
-        tx.pragma_update(None, "user_version", 5).map_err(err)?;
+        tx.pragma_update(None, "user_version", 6).map_err(err)?;
         tx.commit().map_err(err)?;
         Ok(Self { conn })
     }
@@ -217,8 +222,21 @@ impl Store {
             )
             .map_err(err)
     }
+    #[allow(dead_code)]
+    pub fn project_tags(&self) -> Result<Vec<String>> {
+        let mut q = self
+            .conn
+            .prepare("SELECT project_tag FROM tasks WHERE project_tag IS NOT NULL AND TRIM(project_tag) != '' GROUP BY project_tag ORDER BY MAX(updated_at) DESC, project_tag ASC")
+            .map_err(err)?;
+        let tags = q
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(err)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(err)?;
+        Ok(tags)
+    }
     pub fn snapshot(&self) -> Result<Snapshot> {
-        let mut q=self.conn.prepare("SELECT id,title,description,priority,status,due_date,created_at,updated_at,completed_at,due_time,started_at,category,activity_log FROM tasks ORDER BY created_at DESC,id").map_err(err)?;
+        let mut q=self.conn.prepare("SELECT id,title,description,priority,status,due_date,created_at,updated_at,completed_at,due_time,started_at,category,activity_log,project_tag FROM tasks ORDER BY created_at DESC,id").map_err(err)?;
         let tasks = q
             .query_map([], |r| {
                 Ok(Task {
@@ -235,6 +253,7 @@ impl Store {
                     started_at: r.get(10)?,
                     category: r.get(11)?,
                     activity_log: serde_json::from_str(&r.get::<_,String>(12)?).map_err(|e|rusqlite::Error::FromSqlConversionFailure(12,rusqlite::types::Type::Text,Box::new(e)))?,
+                    project_tag: r.get(13)?,
                 })
             })
             .map_err(err)?
@@ -293,6 +312,7 @@ impl Store {
             if i.status == "completed" { activity_log.push(ActivityEvent::new("completed", &now)); }
             else if old.is_some() { activity_log.push(ActivityEvent::new("reopened", &now)); }
         }
+        let project_tag = normalize_project_tag(i.project_tag.as_deref())?;
         let t = Task {
             id: i
                 .id
@@ -301,6 +321,7 @@ impl Store {
             title: title.into(),
             description: i.description,
             category: i.category,
+            project_tag,
             priority: i.priority,
             status: i.status.clone(),
             due_date: i.due_date,
@@ -316,7 +337,7 @@ impl Store {
             },
         };
         let tx = self.conn.transaction().map_err(err)?;
-        tx.execute("INSERT INTO tasks(id,title,description,priority,status,due_date,created_at,updated_at,completed_at,due_time,started_at,category,activity_log) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,priority=excluded.priority,status=excluded.status,due_date=excluded.due_date,due_time=excluded.due_time,updated_at=excluded.updated_at,completed_at=excluded.completed_at,started_at=excluded.started_at,category=excluded.category,activity_log=excluded.activity_log",params![t.id,t.title,t.description,t.priority,t.status,t.due_date,t.created_at,t.updated_at,t.completed_at,t.due_time,t.started_at,t.category,serde_json::to_string(&t.activity_log).map_err(err)?]).map_err(err)?;
+        tx.execute("INSERT INTO tasks(id,title,description,priority,status,due_date,created_at,updated_at,completed_at,due_time,started_at,category,activity_log,project_tag) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,priority=excluded.priority,status=excluded.status,due_date=excluded.due_date,due_time=excluded.due_time,updated_at=excluded.updated_at,completed_at=excluded.completed_at,started_at=excluded.started_at,category=excluded.category,activity_log=excluded.activity_log,project_tag=excluded.project_tag",params![t.id,t.title,t.description,t.priority,t.status,t.due_date,t.created_at,t.updated_at,t.completed_at,t.due_time,t.started_at,t.category,serde_json::to_string(&t.activity_log).map_err(err)?,t.project_tag]).map_err(err)?;
         if old.is_some_and(|previous|previous.due_date!=t.due_date || previous.due_time!=t.due_time) {
             tx.execute("DELETE FROM snoozes WHERE task_id=?1",[&t.id]).map_err(err)?;
             tx.execute("DELETE FROM deadline_delivered WHERE task_id=?1",[&t.id]).map_err(err)?;
@@ -346,7 +367,10 @@ impl Store {
         for input in &inputs {validate_task(input)?;if input.id.is_some()||input.status!="todo"{return Err("批量添加仅支持新待办任务".into());}}
         let now=Utc::now().to_rfc3339();
         let tx=self.conn.transaction().map_err(err)?;
-        for input in inputs {tx.execute("INSERT INTO tasks(id,title,description,priority,status,due_date,due_time,created_at,updated_at,category) VALUES(?1,?2,?3,?4,'todo',?5,?6,?7,?7,?8)",params![uuid::Uuid::new_v4().to_string(),input.title.trim(),input.description,input.priority,input.due_date,input.due_time,now,input.category]).map_err(err)?;}
+        for input in inputs {
+            let project_tag = normalize_project_tag(input.project_tag.as_deref())?;
+            tx.execute("INSERT INTO tasks(id,title,description,priority,status,due_date,due_time,created_at,updated_at,category,project_tag) VALUES(?1,?2,?3,?4,'todo',?5,?6,?7,?7,?8,?9)",params![uuid::Uuid::new_v4().to_string(),input.title.trim(),input.description,input.priority,input.due_date,input.due_time,now,input.category,project_tag]).map_err(err)?;
+        }
         tx.commit().map_err(err)
     }
     pub fn delete_task(&mut self, id: &str) -> Result<()> {
@@ -553,6 +577,23 @@ impl Store {
     }
 }
 
+pub(crate) fn normalize_project_tag(value: Option<&str>) -> Result<Option<String>> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.contains('\n') || trimmed.contains('\r') {
+        return Err("项目标签不能包含换行".into());
+    }
+    if trimmed.chars().count() > 40 {
+        return Err("项目标签最多 40 个字".into());
+    }
+    Ok(Some(trimmed.into()))
+}
+
 fn validate_task(i:&TaskInput)->Result<()> {
         let title = i.title.trim();
         if title.is_empty() || title.chars().count() > 200 {
@@ -579,6 +620,7 @@ fn validate_task(i:&TaskInput)->Result<()> {
             return Err("请选择上午或下午的截止时间".into());
         }
     if i.category.as_deref().is_some_and(|value|!["work","life"].contains(&value)){return Err("任务标签仅支持工作或生活".into());}
+    normalize_project_tag(i.project_tag.as_deref())?;
     Ok(())
 }
 

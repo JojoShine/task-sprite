@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, CalendarBlank, CaretRight, CaretUp, Plus, Trash } from "@phosphor-icons/react";
+import { ArrowLeft, Check, CalendarBlank, CaretRight, CaretUp, FolderSimple, Plus, Trash, X } from "@phosphor-icons/react";
 import type { Task, TaskInput, TaskWorkflow } from "./types";
 import { message } from "./api";
 import { deadlineLabel } from "./deadlines";
 import { DatePicker } from "./DatePicker";
 import { taskDuration } from "./taskTiming";
 import { BottomSheet } from "./BottomSheet";
+import { PROJECT_TAG_MAX_LENGTH, normalizeProjectTag } from "./domain";
 export function TaskEditor({
   task,
+  existingProjects = [],
   onSave,
   onClose,
   workflow,
@@ -16,6 +18,7 @@ export function TaskEditor({
   focusChain = false,
 }: {
   task?: Task;
+  existingProjects?: string[];
   focusChain?: boolean;
   workflow?: TaskWorkflow;
   onAppendStep?: (content: string) => Promise<unknown>;
@@ -35,6 +38,23 @@ export function TaskEditor({
     task?.priority ?? "med",
   );
   const [category, setCategory] = useState<Task["category"]>(task?.category ?? null);
+  const [projectTag, setProjectTag] = useState<string | null>(() => normalizeProjectTag(task?.projectTag));
+  const [editingProject, setEditingProject] = useState(false);
+  const [projectInput, setProjectInput] = useState("");
+  const projectSection = useRef<HTMLDivElement>(null);
+  const projectField = useRef<HTMLInputElement>(null);
+  const projectOptions = Array.from(
+    new Set([
+      ...(projectTag ? [projectTag] : []),
+      ...existingProjects.map((name) => normalizeProjectTag(name)).filter((name): name is string => Boolean(name)),
+    ]),
+  );
+  useEffect(() => {
+    if (editingProject) {
+      projectSection.current?.scrollIntoView?.({ block: "nearest" });
+      projectField.current?.focus();
+    }
+  }, [editingProject]);
   const [date, setDate] = useState(task?.dueDate ?? "");
   const [dueTime, setDueTime] = useState(task?.dueTime ?? null);
   const [composerOpen, setComposerOpen] = useState(focusChain);
@@ -96,9 +116,28 @@ export function TaskEditor({
     catch (e) { setStepError(message(e)); }
     finally { setDeletingStep(null); }
   }
+  function applyProjectInput() {
+    const normalized = normalizeProjectTag(projectInput);
+    if (normalized && Array.from(normalized).length > PROJECT_TAG_MAX_LENGTH) {
+      setError(`项目标签最多 ${PROJECT_TAG_MAX_LENGTH} 个字`);
+      return;
+    }
+    setError("");
+    if (normalized) {
+      setProjectTag(normalized);
+    }
+    setEditingProject(false);
+    setProjectInput("");
+  }
   async function saveTask(selectedDate = date, selectedTime = dueTime) {
     const content = text.trim();
     if (!content || saving || appending || deletingStep) return;
+    const pendingProject = editingProject ? normalizeProjectTag(projectInput) : null;
+    const finalProjectTag = pendingProject ?? projectTag;
+    if (finalProjectTag && Array.from(finalProjectTag).length > PROJECT_TAG_MAX_LENGTH) {
+      setError(`项目标签最多 ${PROJECT_TAG_MAX_LENGTH} 个字`);
+      return;
+    }
     setSaving(true);
     setError("");
     const title = Array.from(content.split(/\r?\n/)[0]).slice(0, 200).join("");
@@ -109,6 +148,7 @@ export function TaskEditor({
         description: content === title ? "" : content,
         priority,
         category,
+        projectTag: finalProjectTag,
         dueDate: selectedDate || null,
         dueTime: selectedDate ? selectedTime : null,
         status: task?.status ?? "todo",
@@ -188,6 +228,91 @@ export function TaskEditor({
         </fieldset>
       </div>
       <div className="task-label-field"><span>任务标签</span><div className="label-options" role="radiogroup" aria-label="任务标签">{([['work','工作'],['life','生活']] as const).map(([value,label])=><button type="button" key={value} role="radio" aria-label={`${label}标签`} aria-checked={category===value} onClick={()=>setCategory(category===value?null:value)}>{label}</button>)}</div></div>
+      <div ref={projectSection} className="project-tag-field" aria-label="项目标签">
+        <div className="project-tag-heading">
+          <span>项目标签</span>
+          <div className="project-tag-actions">
+            {projectTag && !editingProject && (
+              <button
+                type="button"
+                className="project-clear-btn"
+                aria-label="清空项目标签"
+                disabled={saving || appending || !!deletingStep}
+                onClick={() => {
+                  setProjectTag(null);
+                  setProjectInput("");
+                }}
+              >
+                <X size={12} />
+                清空
+              </button>
+            )}
+            {!editingProject && (
+              <button
+                type="button"
+                className="project-add-btn"
+                aria-label={projectOptions.length ? "新建项目标签" : "添加项目标签"}
+                disabled={saving || appending || !!deletingStep}
+                onClick={() => {
+                  setProjectInput("");
+                  setEditingProject(true);
+                }}
+              >
+                <Plus size={12} />
+                {projectOptions.length ? "新项目" : "添加项目"}
+              </button>
+            )}
+          </div>
+        </div>
+        {projectOptions.length > 0 && (
+          <div className="project-chip-list" role="group" aria-label="已有项目">
+            {projectOptions.map((name) => (
+              <button
+                key={name}
+                type="button"
+                className={`project-chip ${projectTag === name ? "selected" : ""}`}
+                aria-pressed={projectTag === name}
+                disabled={saving || appending || !!deletingStep}
+                onClick={() => {
+                  setProjectTag(projectTag === name ? null : name);
+                  setEditingProject(false);
+                  setProjectInput("");
+                }}
+              >
+                <FolderSimple size={12} weight={projectTag === name ? "fill" : "regular"} />
+                <span>{name}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {editingProject && (
+          <div className="project-input-row">
+            <input
+              ref={projectField}
+              type="text"
+              className="project-input"
+              aria-label="项目名称"
+              maxLength={PROJECT_TAG_MAX_LENGTH}
+              placeholder="输入项目名称，如：项目 A"
+              value={projectInput}
+              disabled={saving || appending || !!deletingStep}
+              onChange={(e) => setProjectInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  applyProjectInput();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setEditingProject(false);
+                  setProjectInput("");
+                }
+              }}
+            />
+            <button type="button" className="project-apply-btn" disabled={saving || appending || !!deletingStep} onClick={applyProjectInput}>确定</button>
+            <button type="button" className="project-cancel-btn" disabled={saving || appending || !!deletingStep} onClick={() => { setEditingProject(false); setProjectInput(""); }}>取消</button>
+          </div>
+        )}
+      </div>
       {workflow && (workflow.steps.length > 0 || canAppend) && <section className="task-chain" aria-label="跟进记录">
         <div className="followup-toolbar"><h3>跟进记录{workflow.steps.length ? ` · ${workflow.steps.length}条` : ""}</h3>
         {canAppend && <button ref={progressToggle} type="button" className="secondary icon-text progress-toggle" aria-expanded={composerOpen} aria-controls="progress-composer" disabled={appending || saving || !!deletingStep} onClick={()=>setComposerOpen(!composerOpen)}>{composerOpen ? <CaretUp size={15}/> : <Plus size={15}/>}{composerOpen ? "收起输入" : "记录进展"}</button>}</div>

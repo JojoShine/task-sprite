@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { daysOverdue, groupTasks, localDay, isQuietTime } from "./domain";
+import { daysOverdue, groupTasks, localDay, isQuietTime, extractProjectTags, normalizeProjectTag } from "./domain";
 import type { Task } from "./types";
 const task = (
   id: string,
@@ -68,4 +68,18 @@ it("uses configured quiet hours to decide rest animation", () => {
   expect(isQuietTime("09:00", "09:00", new Date(2026, 10, 13, 9, 0))).toBe(
     false,
   );
+});
+
+it("normalizes and extracts deduplicated reusable project tags ordered by latest update", () => {
+  expect(normalizeProjectTag("  项目 A  ")).toBe("项目 A");
+  expect(normalizeProjectTag("   ")).toBeNull();
+  expect(normalizeProjectTag(null)).toBeNull();
+  expect(
+    extractProjectTags([
+      { ...task("1", null), projectTag: "  项目 A  ", updatedAt: "2026-11-01T10:00:00Z" },
+      { ...task("2", null), projectTag: "项目 B", updatedAt: "2026-11-02T10:00:00Z" },
+      { ...task("3", null), projectTag: "项目 A", updatedAt: "2026-11-01T08:00:00Z" },
+      { ...task("4", null), projectTag: null, updatedAt: "2026-11-03T10:00:00Z" },
+    ]),
+  ).toEqual(["项目 B", "项目 A"]);
 });

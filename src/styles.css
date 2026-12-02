@@ -657,6 +657,23 @@ h3 {
   color: var(--priority-low);
 }
 
+.project-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--ink);
+  background: var(--accent-soft);
+  border: 1px solid var(--input-border);
+}
+
 .execution-badge {
   display: inline-flex;
   align-items: center;

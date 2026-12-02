@@ -36,6 +36,26 @@ export function groupTasks(tasks: Task[], at: Date | string = new Date()) {
   return groups;
 }
 
+export const PROJECT_TAG_MAX_LENGTH = 40;
+
+export function normalizeProjectTag(value?: string | null): string | null {
+  const trimmed = (value ?? "").trim();
+  return trimmed || null;
+}
+
+export function extractProjectTags(tasks: ReadonlyArray<Pick<Task, "projectTag" | "updatedAt">>): string[] {
+  const latest = new Map<string, string>();
+  for (const task of tasks) {
+    const tag = normalizeProjectTag(task.projectTag);
+    if (!tag) continue;
+    const prev = latest.get(tag);
+    if (!prev || task.updatedAt > prev) latest.set(tag, task.updatedAt);
+  }
+  return Array.from(latest.entries())
+    .sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0], "zh-CN"))
+    .map(([tag]) => tag);
+}
+
 export function isQuietTime(start: string, end: string, now = new Date()) {
   const minute = (t: string) => {
     const [h, m] = t.split(":").map(Number);

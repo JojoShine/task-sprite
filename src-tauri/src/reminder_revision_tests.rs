@@ -2,7 +2,7 @@ use crate::{reminders::{deliver, plan}, store::{Store, TaskInput}, windows::{Pan
 use chrono::{DateTime, FixedOffset};
 fn now(s: &str) -> DateTime<FixedOffset> { DateTime::parse_from_rfc3339(&format!("{s}:00+08:00")).unwrap() }
 fn task(store: &mut Store, date: &str, time: Option<&str>) -> String {
-    store.save_task(TaskInput {id:None,title:"截止任务".into(),description:String::new(),priority:"med".into(),status:"todo".into(),due_date:Some(date.into()),due_time:time.map(str::to_owned), category:None}).unwrap().id
+    store.save_task(TaskInput {id:None,title:"截止任务".into(),description:String::new(),priority:"med".into(),status:"todo".into(),due_date:Some(date.into()),due_time:time.map(str::to_owned), category:None, project_tag:None}).unwrap().id
 }
 fn store() -> Store {
     let mut s = Store::memory().unwrap();
@@ -28,7 +28,7 @@ fn date_only_uses_afternoon_deadline_and_completed_tasks_are_ignored() {
     assert!(plan(&s,now("2026-11-16T14:59")).unwrap().is_none());
     assert!(plan(&s,now("2026-11-16T15:00")).unwrap().is_some());
     let t=s.snapshot().unwrap().tasks.into_iter().find(|t|t.id==id).unwrap();
-    s.save_task(TaskInput{id:Some(t.id),title:t.title,description:t.description,priority:t.priority,status:"completed".into(),due_date:t.due_date,due_time:t.due_time,category:t.category}).unwrap();
+    s.save_task(TaskInput{id:Some(t.id),title:t.title,description:t.description,priority:t.priority,status:"completed".into(),due_date:t.due_date,due_time:t.due_time,category:t.category,project_tag:t.project_tag}).unwrap();
     assert!(plan(&s,now("2026-11-16T15:00")).unwrap().is_none());
 }
 #[test]

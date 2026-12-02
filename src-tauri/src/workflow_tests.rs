@@ -1,7 +1,7 @@
 use super::*;
 
 fn input(title: &str) -> TaskInput {
-    TaskInput { id: None, title: title.into(), description: String::new(), category: None,
+    TaskInput { id: None, title: title.into(), description: String::new(), category: None, project_tag: None,
         priority: "med".into(), status: "todo".into(), due_date: None, due_time: None }
 }
 
