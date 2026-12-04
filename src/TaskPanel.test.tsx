@@ -10,6 +10,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 import { TaskPanel } from "./TaskPanel";
 import { api } from "./api";
 import type { Snapshot } from "./types";
+vi.mock("./library/api", () => ({ openLibraryWindow: vi.fn(async () => {}) }));
 vi.mock("./api", () => ({
   api: { checkUpdate:vi.fn(async()=>({currentVersion:"0.2.2",version:null,notes:null})), preferences: vi.fn(), save: vi.fn(), preview: vi.fn(), execution: vi.fn(), appendStep: vi.fn(), panelInteraction: vi.fn(async () => {}), resizePanel:vi.fn(async()=>740), deleteTask: vi.fn(), pause: vi.fn(), focus: vi.fn(), exportTasks: vi.fn(), quit: vi.fn(), openWebsite: vi.fn(), syncStatus: vi.fn(async () => ({bound:false, accountId:null, enabled:false, pending:0, conflicts:[], license:null})) },
   message: (e: unknown) => String(e),
@@ -499,4 +500,19 @@ it("displays project badges on task cards and passes existing projects into Task
   expect(screen.getByLabelText("项目 项目 A")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "新增" }));
   expect(screen.getByRole("button", { name: "项目 A" })).toBeTruthy();
+});
+
+it("opens the independent library and passes the current task context from the editor", async () => {
+  const task: Snapshot["tasks"][number] = {
+    id: "library-task", title: "完成交付资料", description: "", priority: "med", status: "todo",
+    projectTag: "资料库", dueDate: null, dueTime: null, createdAt: "2026-12-01",
+    updatedAt: "2026-12-01", completedAt: null,
+  };
+  const { openLibraryWindow } = await import("./library/api");
+  render(<TaskPanel snapshot={{ ...snapshot, tasks: [task] }} onSnapshot={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "资料库" }));
+  expect(openLibraryWindow).toHaveBeenCalledWith(null);
+  fireEvent.click(screen.getByRole("button", { name: task.title }));
+  fireEvent.click(screen.getByRole("button", { name: "查看任务资料" }));
+  expect(openLibraryWindow).toHaveBeenCalledWith({ taskId: task.id, projectTag: task.projectTag });
 });

@@ -12,9 +12,9 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 #[cfg(any(debug_assertions, feature = "local-sync"))]
-const BASE: &str = "http://127.0.0.1:3102/task-sprite";
+pub(crate) const BASE: &str = "http://127.0.0.1:3102/task-sprite";
 #[cfg(not(any(debug_assertions, feature = "local-sync")))]
-const BASE: &str = "https://tbtparent.me/task-sprite/api/task-sprite";
+pub(crate) const BASE: &str = "https://tbtparent.me/task-sprite/api/task-sprite";
 fn pet_rotation_day() -> i64 {
     (chrono::Utc::now().timestamp() + 8 * 3600).div_euclid(86_400)
 }

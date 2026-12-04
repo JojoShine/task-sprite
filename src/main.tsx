@@ -1,8 +1,10 @@
 import ReactDOM from "react-dom/client";
 import { App } from "./App";
+import { LibraryWindow } from "./library/LibraryWindow";
 import "./styles.css";
 import "./themes.css";
 import "./panel-revision.css";
 import "./editor-revision.css";
 import "./pet-revision.css";
-ReactDOM.createRoot(document.getElementById("root")!).render(<App />);
+const library = new URLSearchParams(location.search).get("view") === "library";
+ReactDOM.createRoot(document.getElementById("root")!).render(library ? <LibraryWindow /> : <App />);

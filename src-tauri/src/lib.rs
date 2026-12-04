@@ -6,6 +6,7 @@ mod store;
 mod looks;
 mod sync_store;
 mod sync_http;
+mod library_http;
 mod sync_credentials;
 #[cfg(test)]
 mod tests;
@@ -75,6 +76,68 @@ async fn deactivate_license(app: tauri::AppHandle)->Result<()> {
 fn resolve_sync_conflict(app:tauri::AppHandle,id:String,keep_local:bool)->Result<Snapshot>{let state=app.state::<AppState>();let mut store=state.0.lock().map_err(|_|"数据库暂不可用")?;store.sync_resolve(&id,keep_local)?;sync_http::signal();broadcast(&app,&store)}
 #[tauri::command]
 async fn decompose_tasks(app:tauri::AppHandle,content:String,utc_offset_minutes:i32)->Result<serde_json::Value>{tauri::async_runtime::spawn_blocking(move||sync_http::decompose(&app,content,utc_offset_minutes)).await.map_err(|e|e.to_string())?}
+#[tauri::command]
+fn library_runtime_info() -> serde_json::Value {
+    library_http::runtime_info()
+}
+#[tauri::command]
+async fn library_request(
+    app: tauri::AppHandle,
+    method: String,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || library_http::json_request(&app, method, path, body))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn library_upload_binary(
+    app: tauri::AppHandle,
+    method: String,
+    url_or_path: String,
+    bytes_base64: Option<String>,
+    file_path: Option<String>,
+    headers: Option<std::collections::BTreeMap<String, String>>,
+) -> Result<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        library_http::upload_binary(&app, method, url_or_path, bytes_base64, file_path, headers)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn library_fetch_binary(app: tauri::AppHandle, path: String) -> Result<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || library_http::fetch_preview_or_binary(&app, path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn library_save_original(
+    app: tauri::AppHandle,
+    path: String,
+    suggested_name: String,
+) -> Result<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || library_http::save_original_file(&app, path, suggested_name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn open_library_window(app: tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<()> {
+    let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
+    let _ = w.unminimize();
+    w.show().map_err(|e| e.to_string())?;
+    w.set_focus().map_err(|e| e.to_string())?;
+    app.emit_to("library", "library-context", filter)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn focus_task_from_library(app: tauri::AppHandle, task_id: String) -> Result<()> {
+    restore_pet(&app)?;
+    show_panel(&app)?;
+    app.emit_to("panel", "focus-task", task_id)
+        .map_err(|e| e.to_string())
+}
 #[tauri::command]
 fn save_task(app: tauri::AppHandle, input: TaskInput) -> Result<Snapshot> {
     let state = locked(&app)?;
@@ -659,6 +722,13 @@ pub fn run() {
             updates::check_update, updates::install_update,
             sync_status,activate_license,pause_sync,enable_sync,sync_now,deactivate_license,resolve_sync_conflict,
             decompose_tasks,
+            library_runtime_info,
+            library_request,
+            library_upload_binary,
+            library_fetch_binary,
+            library_save_original,
+            open_library_window,
+            focus_task_from_library,
             save_task,
             save_tasks,
             delete_task,

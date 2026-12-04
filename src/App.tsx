@@ -21,6 +21,7 @@ export function App() {
     });
   },[snapshot]);
   const [panelVisible, setPanelVisible] = useState(false);
+  const [taskFromLibrary, setTaskFromLibrary] = useState<{ id: string }>();
   const [animation, setAnimation] = useState<VisualState | null>(null);
   const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [, setClock] = useState(0);
@@ -58,6 +59,9 @@ export function App() {
         ["panel-visibility", (visible: boolean) => { visibilityVersion++; setPanelVisible(visible); }],
         ["clock", () => setClock((c) => c + 1)],
         ["sync-status", () => { void refresh().catch(() => {}); }],
+        ["focus-task", (id: unknown) => {
+          if (typeof id === "string") setTaskFromLibrary({ id });
+        }],
         [
           "celebrate",
           () => {
@@ -144,6 +148,7 @@ export function App() {
       onSnapshot={setSnapshot}
       panelVisible={panelVisible}
       reminderIds={reminderIds}
+      taskFromLibrary={taskFromLibrary}
       notificationWarning={notificationWarning}
       animation={animation}
     />

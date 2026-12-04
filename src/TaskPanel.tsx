@@ -13,6 +13,7 @@ import {
   Hourglass,
   Flag,
   PushPin,
+  FolderOpen,
 } from "@phosphor-icons/react";
 import { useState, useRef, useEffect } from "react";
 import type { Snapshot, Task, VisualState } from "./types";
@@ -27,6 +28,7 @@ import { UpdateSettings, useAppUpdate } from "./UpdateSettings";
 import { Wardrobe } from "./Wardrobe";
 import { taskWorkflow } from "./workflow";
 import { isTaskPaused } from "./taskTiming";
+import { openLibraryWindow } from "./library/api";
 export function TaskPanel({
   snapshot,
   onSnapshot,
@@ -34,6 +36,7 @@ export function TaskPanel({
   animation,
   panelVisible = true,
   reminderIds = [],
+  taskFromLibrary,
 }: {
   snapshot: Snapshot;
   onSnapshot: (next: Snapshot) => void;
@@ -41,6 +44,7 @@ export function TaskPanel({
   animation?: VisualState | null;
   panelVisible?: boolean;
   reminderIds?: string[];
+  taskFromLibrary?: { id: string };
 }) {
   const [view, setView] = useState<"tasks" | "settings" | "editor" | "wardrobe">("tasks");
   const updater = useAppUpdate();
@@ -60,6 +64,8 @@ export function TaskPanel({
   const [quitError, setQuitError] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState("");
+  const [libraryError, setLibraryError] = useState("");
+  const handledLibraryTask = useRef<typeof taskFromLibrary>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
   const [snoozing, setSnoozing] = useState<string | null>(null);
   const today = localDay();
@@ -178,6 +184,22 @@ export function TaskPanel({
     setEditing(task);
     setView("editor");
   };
+  useEffect(() => {
+    if (!taskFromLibrary || handledLibraryTask.current === taskFromLibrary) return;
+    const task = snapshot.tasks.find(({ id }) => id === taskFromLibrary.id);
+    if (!task) return;
+    handledLibraryTask.current = taskFromLibrary;
+    edit(task);
+  }, [taskFromLibrary, snapshot.tasks]);
+  const libraryTask = view === "editor" ? editing : undefined;
+  const libraryLabel = libraryTask ? "查看任务资料" : "资料库";
+  function openLibrary() {
+    setLibraryError("");
+    void openLibraryWindow(libraryTask
+      ? { taskId: libraryTask.id, projectTag: libraryTask.projectTag ?? null }
+      : null,
+    ).catch((error) => setLibraryError(message(error)));
+  }
   function row(task: Task) {
     const overdue = isTaskOverdue(task);
     const upcoming = isTaskUpcoming(task);
@@ -297,6 +319,9 @@ export function TaskPanel({
             <div><b>Task Sprite</b><small>你的桌面任务伙伴</small></div>
           </div>
           <div className="window-actions">
+            <button type="button" aria-label={libraryLabel} title={libraryLabel} onClick={openLibrary}>
+              <FolderOpen size={18} />
+            </button>
             <UpdateSettings updater={updater} />
             <button className="pin-button" aria-label={snapshot.settings.panelPinned ? "取消窗口固定" : "固定任务窗口"} title={snapshot.settings.panelPinned ? "取消窗口固定，点击外部收起" : "保持任务窗口打开"} aria-pressed={!!snapshot.settings.panelPinned} disabled={pinBusy} onClick={()=>void togglePin()}><PushPin size={18} weight={snapshot.settings.panelPinned ? "fill" : "regular"}/></button>
             <button
@@ -312,6 +337,7 @@ export function TaskPanel({
           </div>
         </header>
         {pinError && <p className="pin-error" role="alert">{pinError}</p>}
+        {libraryError && <p className="pin-error" role="alert">{libraryError}</p>}
         <div className={`panel-content ${view === "editor" ? "editor-view" : ""} ${view === "tasks" && listed.length === 0 ? "empty-view" : view === "tasks" ? "paged-view" : ""} ${notificationWarning ? "has-notice" : ""}`}>
           {view === "wardrobe" ? <Wardrobe customPet={Boolean(snapshot.customPetPng)} looksExpiresAt={snapshot.looksExpiresAt} onActivate={() => setView("settings")} settings={snapshot.settings} onChange={onSnapshot} onClose={() => setView("settings")} /> : view === "editor" ? (
             <TaskEditor

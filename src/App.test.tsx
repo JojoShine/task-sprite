@@ -51,3 +51,16 @@ it("clears a delivered reminder when the task deadline changes", async () => {
   act(() => handlers.get("snapshot")!({ payload: { ...snapshot, tasks: [{ ...task, dueTime: "17:00" }] } }));
   expect(screen.queryByText(/到期提醒/)).toBeNull();
 });
+
+it("opens the matching task editor when the library focuses a task", async () => {
+  const task: Snapshot["tasks"][number] = {
+    id: "linked-delivery", title: "核对交付清单", description: "", priority: "med", status: "todo",
+    dueDate: null, dueTime: null, createdAt: "2026-12-01", updatedAt: "2026-12-01", completedAt: null,
+  };
+  vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, tasks: [task] });
+  render(<App />);
+  await waitFor(() => expect(screen.getByRole("button", { name: task.title })).toBeTruthy());
+  act(() => handlers.get("focus-task")?.({ payload: task.id }));
+  const editor = await screen.findByLabelText("任务内容");
+  expect((editor as HTMLInputElement).value).toBe(task.title);
+});
