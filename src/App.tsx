@@ -97,11 +97,12 @@ export function App() {
       try {
         if (active) {
           await refresh();
-          if (new URLSearchParams(location.search).get("view") === "pet") {
-            const version = visibilityVersion;
-            const visible = await api.panelVisible();
-            if (active && version === visibilityVersion) setPanelVisible(visible);
-          } else {
+          const version = visibilityVersion;
+          const visible = await api.panelVisible?.().catch(() => undefined);
+          if (active && typeof visible === "boolean" && version === visibilityVersion) {
+            setPanelVisible(visible);
+          }
+          if (new URLSearchParams(location.search).get("view") !== "pet") {
             const status = await api.notificationStatus();
             if (status !== "granted")
               setNotificationWarning(

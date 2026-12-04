@@ -97,6 +97,51 @@ pub fn resized_pet(p: Rect, height: f64, area: Rect) -> Rect {
     clamp(Rect { y: p.y + p.h - height, h: height, ..p }, area)
 }
 
+/// Generous default library window geometry centered within the active monitor's work area.
+pub fn default_library_rect(area: Rect) -> Rect {
+    let max_w = (area.w - 32.).max(920.).min(area.w);
+    let max_h = (area.h - 32.).max(600.).min(area.h);
+    let w = (area.w * 0.86).clamp(1380., 1600.).min(max_w);
+    let h = (area.h * 0.88).clamp(880., 1040.).min(max_h);
+    clamp(
+        Rect {
+            x: area.x + (area.w - w) / 2.,
+            y: area.y + (area.h - h) / 2.,
+            w,
+            h,
+        },
+        area,
+    )
+}
+
+#[cfg(test)]
+mod library_window_tests {
+    use super::*;
+
+    #[test]
+    fn default_library_rect_scales_for_large_and_laptop_screens_without_overflow() {
+        // 14" laptop work area
+        let laptop = default_library_rect(Rect { x: 0., y: 25., w: 1512., h: 900. });
+        assert_eq!(laptop.w, 1380.);
+        assert_eq!(laptop.h, 868.);
+        assert!(laptop.x >= 0. && laptop.x + laptop.w <= 1512.);
+        assert!(laptop.y >= 25. && laptop.y + laptop.h <= 925.);
+
+        // 27" monitor work area caps at a spacious readable size
+        let desktop = default_library_rect(Rect { x: 0., y: 25., w: 2560., h: 1360. });
+        assert_eq!(desktop.w, 1600.);
+        assert_eq!(desktop.h, 1040.);
+        assert_eq!(desktop.x, 480.);
+
+        // Compact 13" screen stays comfortably inside work area
+        let compact = default_library_rect(Rect { x: 0., y: 25., w: 1280., h: 730. });
+        assert_eq!(compact.w, 1248.);
+        assert_eq!(compact.h, 698.);
+        assert!(compact.x >= 0. && compact.x + compact.w <= 1280.);
+        assert!(compact.y >= 25. && compact.y + compact.h <= 755.);
+    }
+}
+
 /// Only the window opened by a particular reminder owns its close timer.
 #[derive(Default)]
 pub struct PanelLifecycle {

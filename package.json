@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.15",
-  "releaseNotes": "新增可选且可复用的项目标签，支持桌宠与微信小程序双向同步与 CSV 导出，并优化深色模式下的标签与编辑区显示效果。",
+  "version": "0.2.16",
+  "releaseNotes": "新增资料库，支持关联任务、多格式预览、自定义阿里云 OSS、版本历史和固定版本交付。",
   "private": true,
   "type": "module",
   "scripts": {

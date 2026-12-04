@@ -3,6 +3,7 @@ import type {
   CompleteLibraryUploadRequest,
   CompleteLibraryUploadResponse,
   CreateLibraryDeliveryRequest,
+  DroppedLocalEntry,
   InitLibraryUploadRequest,
   InitLibraryUploadResponse,
   LibraryArtifactDetail,
@@ -15,22 +16,27 @@ import type {
   LibraryFetchedPreview,
   LibraryHtmlBundleInput,
   LibraryRuntimeInfo,
+  LibraryStorageConfigResponse,
   LibraryTag,
   LibraryUploadMetadata,
   LibraryVersionSummary,
   LibraryWindowFilter,
   RestoreLibraryVersionResponse,
+  TestLibraryStorageConfigRequest,
+  TestLibraryStorageConfigResponse,
   UpdateLibraryArtifactRequest,
+  UpdateLibraryStorageConfigRequest,
 } from "./types";
 
 const LIBRARY_PREFIX = "/task-sprite/library";
+const STORAGE_CONFIG = `${LIBRARY_PREFIX}/storage-config`;
 
 function enc(segment: string): string {
   return encodeURIComponent(segment);
 }
 
 function libraryRequest<T>(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
 ): Promise<T> {
@@ -67,13 +73,25 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(""));
 }
 
-export function base64ToBlob(base64: string, mimeType: string): Blob {
+export function base64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new Blob([bytes], { type: mimeType || "application/octet-stream" });
+  return bytes;
+}
+
+export function base64ToBlob(base64: string, mimeType: string): Blob {
+  const bytes = base64ToBytes(base64);
+  return new Blob([bytes.buffer as ArrayBuffer], { type: mimeType || "application/octet-stream" });
+}
+
+export function base64ToFile(base64: string, fileName: string, mimeType: string): File {
+  const bytes = base64ToBytes(base64);
+  return new File([bytes.buffer as ArrayBuffer], fileName, {
+    type: mimeType || "application/octet-stream",
+  });
 }
 
 async function fileToBytes(file: File): Promise<Uint8Array> {
@@ -189,6 +207,22 @@ function detectHtmlEntryPath(paths: string[], preferred?: string): string | unde
 
 export function getRuntimeInfo(): Promise<LibraryRuntimeInfo> {
   return invoke<LibraryRuntimeInfo>("library_runtime_info");
+}
+
+function getStorageConfig(): Promise<LibraryStorageConfigResponse> {
+  return libraryRequest("GET", STORAGE_CONFIG);
+}
+
+function updateStorageConfig(request: UpdateLibraryStorageConfigRequest): Promise<LibraryStorageConfigResponse> {
+  return libraryRequest("PUT", STORAGE_CONFIG, request);
+}
+
+function testStorageConfig(request: TestLibraryStorageConfigRequest): Promise<TestLibraryStorageConfigResponse> {
+  return libraryRequest("POST", `${STORAGE_CONFIG}/test`, request);
+}
+
+function resetStorageConfig(): Promise<LibraryStorageConfigResponse> {
+  return libraryRequest("DELETE", STORAGE_CONFIG);
 }
 
 export async function listTags(): Promise<LibraryTag[]> {
@@ -467,8 +501,20 @@ export function revokeDelivery(deliveryId: string): Promise<LibraryDeliverySumma
   );
 }
 
+export function readDroppedPaths(paths: string[]): Promise<DroppedLocalEntry[]> {
+  return invoke<DroppedLocalEntry[]>("library_read_dropped_paths", { paths });
+}
+
 export function openLibraryWindow(filter?: LibraryWindowFilter | null): Promise<void> {
   return invoke<void>("open_library_window", { filter: filter ?? null });
+}
+
+export function toggleLibraryWindow(filter?: LibraryWindowFilter | null): Promise<boolean> {
+  return invoke<boolean>("toggle_library_window", { filter: filter ?? null });
+}
+
+export function isLibraryWindowOpen(): Promise<boolean> {
+  return invoke<boolean>("is_library_window_open");
 }
 
 export function focusTaskFromLibrary(taskId: string): Promise<void> {
@@ -477,6 +523,10 @@ export function focusTaskFromLibrary(taskId: string): Promise<void> {
 
 export const libraryApi = {
   getRuntimeInfo,
+  getStorageConfig,
+  updateStorageConfig,
+  testStorageConfig,
+  resetStorageConfig,
   listTags,
   createTag,
   renameTag,
@@ -497,7 +547,10 @@ export const libraryApi = {
   listDeliveries,
   createDelivery,
   revokeDelivery,
+  readDroppedPaths,
   openLibraryWindow,
+  toggleLibraryWindow,
+  isLibraryWindowOpen,
   focusTaskFromLibrary,
   buildSandboxUrl,
   buildShareUrl,

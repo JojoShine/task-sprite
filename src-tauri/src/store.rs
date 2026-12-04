@@ -64,6 +64,8 @@ pub struct Settings {
     pub panel_pinned: bool,
     #[serde(default)]
     pub card_pinned: bool,
+    #[serde(default = "default_true")]
+    pub show_library_mailbox: bool,
     #[serde(default = "default_skin")]
     pub skin: String,
     pub focus_id: Option<String>,
@@ -78,6 +80,7 @@ pub struct Settings {
     pub pet_x: Option<f64>,
     pub pet_y: Option<f64>,
 }
+fn default_true() -> bool { true }
 fn default_skin() -> String { "default".into() }
 fn default_theme() -> String {
     "system".into()
@@ -88,6 +91,7 @@ impl Default for Settings {
             pet: "robot".into(),
             panel_pinned: false,
             card_pinned: false,
+            show_library_mailbox: true,
             skin: default_skin(),
             focus_id: None,
             notifications: true,

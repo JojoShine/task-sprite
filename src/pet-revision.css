@@ -12,7 +12,7 @@
 .pet-card {
   position: relative;
   width: 280px;
-  margin-inline: 10px;
+  margin-inline: auto;
 }
 
 .pet-compact .pet-card {
@@ -22,7 +22,8 @@
 .pet-drag {
   position: absolute;
   bottom: 13px;
-  left: 77.5px;
+  left: 50%;
+  transform: translateX(-50%);
   width: 145px;
   height: 160px;
   padding: 0;
@@ -380,16 +381,15 @@
 /* Floating macOS HUD Status Capsule below Pet */
 .pet-count {
   position: absolute;
-  z-index: 1;
-  left: 44px;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
   bottom: 6px;
-  display: grid;
-  grid-template-columns: repeat(3, max-content);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0 11px;
-  width: 212px;
-  min-width: 180px;
+  width: max-content;
+  max-width: 284px;
   height: 30px;
   padding: 0 12px;
   background: var(--bubble);
@@ -401,21 +401,332 @@
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  pointer-events: none;
 }
 
-.pet-count > span {
+.pet-count.has-library {
+  padding: 0 3px 0 12px;
+}
+
+.pet-count-metrics {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
+  height: 100%;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.pet-count strong {
+.pet-count-metrics > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+}
+
+.pet-count-metrics strong {
   font-weight: 600;
   color: var(--ink);
 }
 
-.pet-count b {
+.pet-count-metrics b {
   color: var(--red);
   font-weight: 600;
+}
+
+/* Inline Bottom-Bar Library Folder Entry (macOS HIG Light & Dark) */
+:root {
+  --pet-lib-divider: rgba(0, 0, 0, 0.11);
+  --pet-lib-active-bg: rgba(0, 0, 0, 0.08);
+  --pet-lib-active-hover-bg: rgba(0, 0, 0, 0.12);
+  --pet-lib-drag-bg: rgba(0, 0, 0, 0.09);
+  --pet-lib-drag-ring: rgba(29, 29, 31, 0.42);
+  --pet-lib-tag-bg: #1d1d1f;
+  --pet-lib-tag-ink: #ffffff;
+  --pet-lib-tag-border: rgba(255, 255, 255, 0.2);
+  --pet-lib-bubble-bg: rgba(255, 255, 255, 0.98);
+  --pet-lib-bubble-ink: #1d1d1f;
+  --pet-lib-bubble-border: rgba(0, 0, 0, 0.16);
+  --pet-lib-bubble-shadow: 0 6px 18px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+:root[data-theme="dark"] {
+  --pet-lib-divider: rgba(255, 255, 255, 0.16);
+  --pet-lib-active-bg: rgba(255, 255, 255, 0.15);
+  --pet-lib-active-hover-bg: rgba(255, 255, 255, 0.2);
+  --pet-lib-drag-bg: rgba(255, 255, 255, 0.16);
+  --pet-lib-drag-ring: rgba(245, 245, 247, 0.52);
+  --pet-lib-tag-bg: #f5f5f7;
+  --pet-lib-tag-ink: #141416;
+  --pet-lib-tag-border: rgba(20, 20, 22, 0.28);
+  --pet-lib-bubble-bg: rgba(32, 32, 35, 0.98);
+  --pet-lib-bubble-ink: #f5f5f7;
+  --pet-lib-bubble-border: rgba(255, 255, 255, 0.22);
+  --pet-lib-bubble-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --pet-lib-divider: rgba(255, 255, 255, 0.16);
+    --pet-lib-active-bg: rgba(255, 255, 255, 0.15);
+    --pet-lib-active-hover-bg: rgba(255, 255, 255, 0.2);
+    --pet-lib-drag-bg: rgba(255, 255, 255, 0.16);
+    --pet-lib-drag-ring: rgba(245, 245, 247, 0.52);
+    --pet-lib-tag-bg: #f5f5f7;
+    --pet-lib-tag-ink: #141416;
+    --pet-lib-tag-border: rgba(20, 20, 22, 0.28);
+    --pet-lib-bubble-bg: rgba(32, 32, 35, 0.98);
+    --pet-lib-bubble-ink: #f5f5f7;
+    --pet-lib-bubble-border: rgba(255, 255, 255, 0.22);
+    --pet-lib-bubble-shadow:
+      0 8px 22px rgba(0, 0, 0, 0.62),
+      0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+}
+
+.pet-library-entry {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  margin-left: 8px;
+  gap: 5px;
+}
+
+.pet-library-divider {
+  width: 1px;
+  height: 14px;
+  flex-shrink: 0;
+  background: var(--pet-lib-divider);
+}
+
+.pet-library-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms ease;
+}
+
+.pet-library-button:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+.pet-library-button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.pet-library-button.is-open {
+  background: var(--pet-lib-active-bg);
+  color: var(--ink);
+}
+
+.pet-library-button.is-open:hover {
+  background: var(--pet-lib-active-hover-bg);
+  color: var(--ink);
+}
+
+.pet-library-button:active {
+  transform: scale(0.95);
+}
+
+.pet-library-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  color: var(--ink);
+}
+
+.pet-library-button.is-dragOver {
+  background: var(--pet-lib-drag-bg);
+  color: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--pet-lib-drag-ring);
+  transform: scale(1.06);
+}
+
+.pet-library-button.is-delivered,
+.pet-library-button.is-duplicate {
+  color: var(--ink);
+}
+
+.pet-library-button.is-error {
+  color: var(--red);
+}
+
+.pet-library-button.is-uploading {
+  color: var(--ink);
+  animation: pet-lib-pulse 1.05s ease-in-out infinite;
+}
+
+@keyframes pet-lib-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.pet-library-icon {
+  display: block;
+  pointer-events: none;
+}
+
+.pet-library-tag {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: -4px;
+  z-index: 15;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--pet-lib-tag-border);
+  background: var(--pet-lib-tag-bg);
+  color: var(--pet-lib-tag-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: var(--pet-lib-bubble-shadow);
+  pointer-events: none;
+}
+
+.pet-library-bubble {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: -8px;
+  z-index: 20;
+  width: 252px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--pet-lib-bubble-border);
+  background: var(--pet-lib-bubble-bg);
+  color: var(--pet-lib-bubble-ink);
+  box-shadow: var(--pet-lib-bubble-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  white-space: normal;
+}
+
+.pet-library-bubble::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  right: 16px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--pet-lib-bubble-bg);
+  border-right: 1px solid var(--pet-lib-bubble-border);
+  border-bottom: 1px solid var(--pet-lib-bubble-border);
+}
+
+.pet-library-bubble.is-duplicate {
+  border-color: var(--accent-border);
+}
+
+.pet-library-bubble.is-duplicate::after {
+  border-right-color: var(--accent-border);
+  border-bottom-color: var(--accent-border);
+}
+
+.pet-library-bubble.is-error {
+  border-color: var(--red);
+}
+
+.pet-library-bubble.is-error::after {
+  border-right-color: var(--red);
+  border-bottom-color: var(--red);
+}
+
+.pet-library-bubble-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.pet-library-dup-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.pet-library-bubble-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--pet-lib-bubble-ink);
+  overflow-wrap: anywhere;
+}
+
+.pet-library-bubble.is-error .pet-library-bubble-text {
+  color: var(--red);
+}
+
+.pet-library-bubble-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 6px;
+  background: var(--control-bg);
+  color: var(--pet-lib-bubble-ink);
+  cursor: pointer;
+}
+
+.pet-library-bubble-close:hover {
+  background: var(--surface-hover);
+}
+
+.pet-library-bubble-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pet-library-bubble-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pet-library-bubble-open:hover {
+  background: var(--button-hover);
 }

@@ -42,6 +42,7 @@ export const api = {
         | "showHint"
         | "panelPinned"
         | "cardPinned"
+        | "showLibraryMailbox"
         | "theme"
       >
     >,

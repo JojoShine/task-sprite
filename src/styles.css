@@ -864,9 +864,18 @@ h3 {
   padding: 16px 0;
 }
 
-.empty .sprite {
+.empty .sprite,
+.empty .custom-pet-sprite {
   width: 84px;
-  height: 102px;
+  height: 112px;
+  aspect-ratio: 3 / 4;
+  flex-shrink: 0;
+}
+
+.empty .custom-pet-sprite {
+  object-fit: contain;
+  object-position: center bottom;
+  image-rendering: pixelated;
 }
 
 .empty h2 {
@@ -1555,6 +1564,7 @@ h3 {
   display: inline-block;
   width: 132px;
   height: 160px;
+  flex-shrink: 0;
   object-fit: contain;
   object-position: center bottom;
   image-rendering: pixelated;

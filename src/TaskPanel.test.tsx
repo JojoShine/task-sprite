@@ -516,3 +516,56 @@ it("opens the independent library and passes the current task context from the e
   fireEvent.click(screen.getByRole("button", { name: "查看任务资料" }));
   expect(openLibraryWindow).toHaveBeenCalledWith({ taskId: task.id, projectTag: task.projectTag });
 });
+
+it("keeps tab height while switching tabs in the same open session, then resets and shrinks on close and reopen", async () => {
+  mockContentHeight();
+  const completedTasks = Array.from({ length: 10 }, (_, i) => ({
+    id: `done-${i}`,
+    title: `已完成${i}`,
+    description: "",
+    priority: "med" as const,
+    status: "completed" as const,
+    dueDate: null,
+    dueTime: null,
+    createdAt: "2026-11-16",
+    updatedAt: "2026-11-16",
+    completedAt: `2026-11-${String(i + 1).padStart(2, "0")}T12:00:00Z`,
+  }));
+  const mixedSnapshot: Snapshot = {
+    ...snapshot,
+    tasks: [...heightTasks(1), ...completedTasks],
+  };
+
+  const { rerender } = render(<TaskPanel snapshot={mixedSnapshot} onSnapshot={() => {}} panelVisible />);
+  await waitFor(() => expect(api.resizePanel).toHaveBeenLastCalledWith(260));
+
+  fireEvent.click(screen.getByRole("button", { name: "已完成 10" }));
+  await waitFor(() => expect(api.resizePanel).toHaveBeenLastCalledWith(680));
+
+  vi.mocked(api.resizePanel).mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "进行中 0" }));
+  expect(screen.getByText("还没有进行中的任务")).toBeTruthy();
+  expect(api.resizePanel).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "待办 1" }));
+  expect(api.resizePanel).not.toHaveBeenCalled();
+
+  rerender(<TaskPanel snapshot={mixedSnapshot} onSnapshot={() => {}} panelVisible={false} />);
+  rerender(<TaskPanel snapshot={mixedSnapshot} onSnapshot={() => {}} panelVisible />);
+  await waitFor(() => expect(api.resizePanel).toHaveBeenLastCalledWith(260));
+});
+
+it("renders both built-in pixel sprite and custom PNG sprite cleanly inside the empty state", () => {
+  const { container, rerender } = render(<TaskPanel snapshot={{ ...snapshot, tasks: [] }} onSnapshot={() => {}} />);
+  expect(container.querySelector(".empty > .sprite")).toBeTruthy();
+
+  rerender(
+    <TaskPanel
+      snapshot={{ ...snapshot, tasks: [], customPetPng: "iVBORw0KGgo=" }}
+      onSnapshot={() => {}}
+    />,
+  );
+  const customImg = container.querySelector<HTMLImageElement>(".empty > .custom-pet-sprite");
+  expect(customImg).toBeTruthy();
+  expect(customImg?.src).toContain("data:image/png;base64,iVBORw0KGgo=");
+});

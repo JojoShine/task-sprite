@@ -1,3 +1,49 @@
+export type LibraryStorageMode = "default" | "custom_oss";
+
+export interface LibraryStorageConfigResponse {
+  mode: LibraryStorageMode;
+  defaultStorageBackend: "oss" | "local";
+  defaultQuota: {
+    usedBytes: number;
+    maxTotalBytes: number;
+    maxFileBytes: number;
+    remainingBytes: number;
+  };
+  customUsageBytes: number;
+  customOss: {
+    region: string;
+    bucket: string;
+    endpoint: string;
+    keyPrefix: string;
+    accessKeyIdMasked: string;
+    hasAccessKeySecret: boolean;
+  } | null;
+  updatedAt: string | null;
+}
+
+interface LibraryOssConfigInput {
+  region: string;
+  bucket: string;
+  endpoint?: string;
+  keyPrefix?: string;
+  accessKeyId?: string;
+  accessKeySecret?: string;
+}
+
+export interface UpdateLibraryStorageConfigRequest {
+  mode: LibraryStorageMode;
+  customOss?: LibraryOssConfigInput;
+}
+
+export interface TestLibraryStorageConfigRequest extends Partial<LibraryOssConfigInput> {
+  useSaved?: boolean;
+}
+
+export interface TestLibraryStorageConfigResponse {
+  ok: boolean;
+  message: string;
+}
+
 export type LibraryArtifactKind =
   | "docx"
   | "xlsx"
@@ -335,4 +381,18 @@ export interface LibraryDeliveryDraftItem {
   projectTag: string | null;
   versionNumber: number;
   versions?: LibraryVersionSummary[];
+}
+
+export interface DroppedLocalFile {
+  relativePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  base64Data: string;
+}
+
+export interface DroppedLocalEntry {
+  mode: "single" | "html_zip" | "html_files";
+  name: string;
+  entryPath: string | null;
+  files: DroppedLocalFile[];
 }

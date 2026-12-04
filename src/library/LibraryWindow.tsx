@@ -1,17 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Archive, File, FolderOpen, LinkSimple, MagnifyingGlass, Plus, Tag, UploadSimple } from "@phosphor-icons/react";
+import { Archive, CaretDown, Check, File, FolderOpen, FolderSimple, Gear, LinkSimple, MagnifyingGlass, Plus, UploadSimple, X } from "@phosphor-icons/react";
 import { api, message } from "../api";
-import type { Snapshot } from "../types";
+import type { Snapshot, Task } from "../types";
 import { useTheme } from "../useTheme";
+import { taskWorkflow } from "../workflow";
 import { libraryApi } from "./api";
-import type { LibraryArtifactDetail, LibraryArtifactSummary, LibraryDeliveryScopeType, LibraryDeliverySummary, LibraryRuntimeInfo, LibraryTag, LibraryUploadMetadata, LibraryWindowFilter } from "./types";
+import { classifyFolderUpload, shouldSkipEntryName } from "./folderUpload";
+import type { LibraryArtifactDetail, LibraryArtifactSummary, LibraryDeliveryScopeType, LibraryDeliverySummary, LibraryRuntimeInfo, LibraryStorageConfigResponse, LibraryTag, LibraryUploadMetadata, LibraryWindowFilter, UpdateLibraryArtifactRequest } from "./types";
 import { PreviewPane } from "./PreviewPane";
+import { LibrarySelect } from "./LibrarySelect";
+import { formatStorageBytes, StorageSettings } from "./StorageSettings";
 import { VersionInspector } from "./VersionInspector";
 import "./library-window.css";
 
 const acceptFiles = ".docx,.xlsx,.pptx,.pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.avif,.svg,.md,.markdown,.html,.htm,.zip";
-type Dialog = "delivery" | "history" | "metadata" | "tags" | null;
+type Dialog = "delivery" | "history" | "metadata" | "tags" | "storage" | null;
+
+function getTaskStatusMeta(task: Task, snapshot?: Snapshot): { label: string; rank: number; tone: "active" | "todo" | "done" } {
+  if (task.status === "completed") {
+    return { label: "已完成", rank: 2, tone: "done" };
+  }
+  const workflowState = snapshot ? taskWorkflow(snapshot, task).state : "idle";
+  if (workflowState === "working") {
+    return { label: "进行中", rank: 0, tone: "active" };
+  }
+  if (workflowState === "waiting") {
+    return { label: "等待结果", rank: 0, tone: "active" };
+  }
+  return { label: "待办", rank: 1, tone: "todo" };
+}
 
 export function LibraryWindow() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -28,6 +46,7 @@ export function LibraryWindow() {
   const [versionChoices, setVersionChoices] = useState<Record<string, LibraryArtifactDetail["versions"]>>({});
   const [versionsOpen, setVersionsOpen] = useState(true);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [storage, setStorage] = useState<LibraryStorageConfigResponse>();
   const [scope, setScope] = useState<LibraryDeliveryScopeType>("single");
   const [deliveryTitle, setDeliveryTitle] = useState("");
   const [deliveryProject, setDeliveryProject] = useState("");
@@ -37,10 +56,36 @@ export function LibraryWindow() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [uploadMenuOpen, setUploadMenuOpen] = useState(false);
+  const [taskPickerOpen, setTaskPickerOpen] = useState(false);
+  const [taskQuery, setTaskQuery] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const uploadMenuRef = useRef<HTMLDivElement>(null);
+  const taskPickerRef = useRef<HTMLDivElement>(null);
+  const taskSearchInputRef = useRef<HTMLInputElement>(null);
+  const metadataProjectRef = useRef<HTMLInputElement>(null);
   const uploadVersion = useRef(false);
+  const storageRequest = useRef(0);
+  const tasks = snapshot?.tasks ?? [];
+  const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const artifact = detail?.id === activeId ? detail : undefined;
+  const linkedTask = artifact?.taskId ? taskById.get(artifact.taskId) : undefined;
+  const activeFilterTask = filter.taskId ? taskById.get(filter.taskId) : undefined;
+  const filteredTasks = useMemo(() => {
+    const keyword = taskQuery.trim().toLocaleLowerCase();
+    return tasks
+      .filter((task) => !keyword || task.title.toLocaleLowerCase().includes(keyword) || (task.projectTag?.toLocaleLowerCase().includes(keyword) ?? false))
+      .sort((a, b) => {
+        const rankDiff = getTaskStatusMeta(a, snapshot).rank - getTaskStatusMeta(b, snapshot).rank;
+        if (rankDiff !== 0) return rankDiff;
+        const timeA = Date.parse(a.updatedAt || a.createdAt || "") || 0;
+        const timeB = Date.parse(b.updatedAt || b.createdAt || "") || 0;
+        if (timeA !== timeB) return timeB - timeA;
+        return a.title.localeCompare(b.title, "zh-CN");
+      });
+  }, [tasks, taskQuery, snapshot]);
   const version = artifact?.versions.find((item) => item.id === versionId)
     ?? artifact?.currentVersion ?? undefined;
   const projects = [...new Set([
@@ -48,6 +93,11 @@ export function LibraryWindow() {
     ...(snapshot?.tasks.map((task) => task.projectTag) ?? []),
     filter.projectTag,
   ].filter((item): item is string => Boolean(item)))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  const projectOptions = projects.map((project) => ({ value: project, label: project }));
+  const projectCounts = artifacts.reduce<Record<string, number>>((counts, item) => {
+    if (item.projectTag) counts[item.projectTag] = (counts[item.projectTag] ?? 0) + 1;
+    return counts;
+  }, {});
   const query = filter.q?.trim().toLocaleLowerCase();
   const visible = artifacts.filter((item) =>
     (!filter.taskId || item.taskId === filter.taskId)
@@ -65,6 +115,21 @@ export function LibraryWindow() {
     setDeliveries(shares);
   }, []);
 
+  const refreshStorage = useCallback(async () => {
+    const request = ++storageRequest.current;
+    try {
+      const value = await libraryApi.getStorageConfig();
+      if (request === storageRequest.current) setStorage(value);
+    } catch {
+      if (request === storageRequest.current) setStorage(undefined);
+    }
+  }, []);
+
+  const updateStorage = useCallback((value: LibraryStorageConfigResponse) => {
+    storageRequest.current += 1;
+    setStorage(value);
+  }, []);
+
   useEffect(() => {
     let active = true;
     const off: (() => void)[] = [];
@@ -76,14 +141,16 @@ export function LibraryWindow() {
       setVersionId(undefined);
       setChecked({});
       setDialog(null);
+      void refreshStorage();
     }).then(keep).catch(() => {});
     void api.snapshot().then((value) => { if (active) setSnapshot(value); }).catch(() => {});
     void libraryApi.getRuntimeInfo().then((value) => { if (active) setRuntime(value); }).catch(() => {});
+    void refreshStorage();
     void refresh().catch((reason) => { if (active) setError(message(reason)); }).finally(() => {
       if (active) setLoading(false);
     });
-    return () => { active = false; off.forEach((unlisten) => unlisten()); };
-  }, [refresh]);
+    return () => { active = false; storageRequest.current += 1; off.forEach((unlisten) => unlisten()); };
+  }, [refresh, refreshStorage]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -95,6 +162,52 @@ export function LibraryWindow() {
     return () => { active = false; };
   }, [activeId]);
 
+  useEffect(() => {
+    if (!uploadMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (uploadMenuRef.current && !uploadMenuRef.current.contains(event.target as Node)) {
+        setUploadMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setUploadMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [uploadMenuOpen]);
+
+  useEffect(() => {
+    setTaskPickerOpen(false);
+    setTaskQuery("");
+  }, [activeId]);
+
+  useEffect(() => {
+    if (!taskPickerOpen) return;
+    taskSearchInputRef.current?.focus();
+    const onPointerDown = (event: MouseEvent) => {
+      if (taskPickerRef.current && !taskPickerRef.current.contains(event.target as Node)) {
+        setTaskPickerOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTaskPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [taskPickerOpen]);
+
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label);
     setError("");
@@ -103,48 +216,206 @@ export function LibraryWindow() {
     finally { setBusy(""); }
   }
 
+  function linkArtifactToTask(target: LibraryArtifactDetail, task: Task) {
+    setTaskPickerOpen(false);
+    setTaskQuery("");
+    const patch: UpdateLibraryArtifactRequest = {
+      taskId: task.id,
+      ...(!target.projectTag && task.projectTag ? { projectTag: task.projectTag } : {}),
+    };
+    void run("关联任务…", async () => {
+      const updated = await libraryApi.updateArtifact(target.id, patch);
+      setDetail(updated);
+      await refresh();
+      setNotice(`已关联任务「${task.title}」`);
+    });
+  }
+
+  function unlinkArtifactTask(target: LibraryArtifactDetail) {
+    setTaskPickerOpen(false);
+    setTaskQuery("");
+    void run("取消关联…", async () => {
+      const updated = await libraryApi.updateArtifact(target.id, { taskId: null });
+      setDetail(updated);
+      await refresh();
+      setNotice("已取消关联任务");
+    });
+  }
+
   function openArtifact(id: string) {
     setActiveId(id);
     setVersionId(undefined);
   }
 
   function chooseFile(asVersion = false) {
+    setUploadMenuOpen(false);
     uploadVersion.current = asVersion;
     fileInput.current?.click();
+  }
+
+  function chooseFolder() {
+    setUploadMenuOpen(false);
+    uploadVersion.current = false;
+    folderInput.current?.click();
+  }
+
+  async function uploadSingleFileBatch(files: File[], fields: LibraryUploadMetadata) {
+    let lastResult;
+    let succeeded = 0;
+    let failed = 0;
+    let lastFailure = "";
+
+    for (const file of files) {
+      try {
+        lastResult = /\.zip$/i.test(file.name)
+          ? await libraryApi.uploadHtmlBundle({ zipFile: file }, fields)
+          : await libraryApi.uploadSingleFile(file, fields);
+        succeeded += 1;
+      } catch (reason) {
+        failed += 1;
+        const failure = message(reason);
+        if (!lastFailure.includes("「存储设置」") || failure.includes("「存储设置」")) lastFailure = failure;
+      }
+    }
+
+    if (lastResult) {
+      void refreshStorage();
+      const updated = await libraryApi.getArtifact(lastResult.artifact.id);
+      setActiveId(updated.id);
+      setDetail(updated);
+      setVersionId(lastResult.version.id);
+    }
+    if (succeeded > 0) {
+      await refresh();
+    }
+
+    if (failed === 0) {
+      setNotice(succeeded > 1 ? `已上传 ${succeeded} 个文件` : "已上传");
+    } else if (succeeded > 0) {
+      setError(`已上传 ${succeeded} 个文件，${failed} 个文件上传失败${lastFailure ? `（${lastFailure}）` : ""}`);
+    } else {
+      setError(failed > 1
+        ? `上传失败（${failed} 个文件未成功${lastFailure ? `：${lastFailure}` : ""}）`
+        : (lastFailure || "上传失败"));
+    }
   }
 
   function upload(files: File[], folder = false) {
     const target = uploadVersion.current ? artifact : undefined;
     uploadVersion.current = false;
-    if (!files.length) return;
+    const treatAsFolder = folder || (files.length > 0 && files.every((file) => Boolean(file.webkitRelativePath && file.webkitRelativePath.includes("/"))));
+    if (!files.length) {
+      if (folder) {
+        setNotice("");
+        setError("文件夹中没有可上传的文件");
+      }
+      return;
+    }
+    const resolvedProjectTag = filter.projectTag || (filter.taskId ? taskById.get(filter.taskId)?.projectTag ?? undefined : undefined);
     const fields: LibraryUploadMetadata = target
       ? { artifactId: target.id }
       : {
           ...(filter.taskId ? { taskId: filter.taskId } : {}),
-          ...(filter.projectTag ? { projectTag: filter.projectTag } : {}),
+          ...(resolvedProjectTag ? { projectTag: resolvedProjectTag } : {}),
           ...(filter.tagId ? { tagIds: [filter.tagId] } : {}),
         };
-    void run("上传中…", async () => {
-      let result;
-      if (folder) {
-        const assets = files.map((file) => ({ file, path: file.webkitRelativePath.split("/").slice(1).join("/") || file.name }));
-        result = await libraryApi.uploadHtmlBundle({ files: assets }, fields);
-      } else {
-        for (const file of (target ? files.slice(0, 1) : files)) {
-          result = /\.zip$/i.test(file.name)
-            ? await libraryApi.uploadHtmlBundle({ zipFile: file }, fields)
-            : await libraryApi.uploadSingleFile(file, fields);
+
+    if (treatAsFolder) {
+      const plan = classifyFolderUpload(files);
+      if (plan.kind === "empty") {
+        setNotice("");
+        setError("文件夹中没有可上传的文件");
+        return;
+      }
+      void run("上传中…", async () => {
+        if (plan.kind === "html_files") {
+          const bundleFields: LibraryUploadMetadata = target
+            ? fields
+            : { ...fields, ...(plan.bundleName ? { title: plan.bundleName } : {}) };
+          const result = await libraryApi.uploadHtmlBundle(
+            { files: plan.assets, htmlEntryPath: plan.entryPath, bundleName: plan.bundleName },
+            bundleFields,
+          );
+          void refreshStorage();
+          const updated = await libraryApi.getArtifact(result.artifact.id);
+          setActiveId(updated.id);
+          setDetail(updated);
+          setVersionId(result.version.id);
+          await refresh();
+          setNotice("已上传 HTML 原型");
+          return;
         }
-      }
-      if (result) {
-        const updated = await libraryApi.getArtifact(result.artifact.id);
-        setActiveId(updated.id);
-        setDetail(updated);
-        setVersionId(result.version.id);
-      }
-      await refresh();
-      setNotice("已上传");
+        await uploadSingleFileBatch(plan.files.map((item) => item.file), fields);
+      });
+      return;
+    }
+
+    const targets = target
+      ? files.slice(0, 1)
+      : files.filter((file) => !shouldSkipEntryName(file.name));
+    if (!targets.length) {
+      setNotice("");
+      setError("没有可上传的文件");
+      return;
+    }
+    void run("上传中…", async () => {
+      await uploadSingleFileBatch(targets, fields);
     });
+  }
+
+  async function handleDrop(dataTransfer: DataTransfer) {
+    const items = Array.from(dataTransfer.items ?? []);
+    const entries = items
+      .map((item) => (typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null))
+      .filter((entry): entry is FileSystemEntry => entry !== null);
+
+    if (entries.some((entry) => entry.isDirectory)) {
+      const collected: File[] = [];
+      const readFileEntry = (entry: FileSystemEntry, prefix: string): Promise<void> =>
+        new Promise((resolve) => {
+          if (shouldSkipEntryName(entry.name)) {
+            resolve();
+            return;
+          }
+          if (entry.isFile) {
+            (entry as FileSystemFileEntry).file((file) => {
+              const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+              Object.defineProperty(file, "webkitRelativePath", { value: relPath, configurable: true });
+              collected.push(file);
+              resolve();
+            }, () => resolve());
+            return;
+          }
+          if (entry.isDirectory) {
+            const reader = (entry as FileSystemDirectoryEntry).createReader();
+            const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+            const readBatch = () => {
+              reader.readEntries(async (batch) => {
+                if (!batch.length) {
+                  resolve();
+                  return;
+                }
+                for (const child of batch) {
+                  await readFileEntry(child, nextPrefix);
+                }
+                readBatch();
+              }, () => resolve());
+            };
+            readBatch();
+            return;
+          }
+          resolve();
+        });
+
+      const isSingleDir = entries.length === 1 && entries[0].isDirectory;
+      for (const entry of entries) {
+        await readFileEntry(entry, "");
+      }
+      upload(collected, isSingleDir);
+      return;
+    }
+
+    upload(Array.from(dataTransfer.files));
   }
 
   function toggleSelection(file: LibraryArtifactSummary) {
@@ -228,41 +499,363 @@ export function LibraryWindow() {
     <main className="library-window">
       <header className="library-toolbar">
         <div className="library-brand"><FolderOpen size={22} weight="duotone" /><h1>资料库</h1></div>
-        <label className="library-search"><MagnifyingGlass size={16} /><input type="search" aria-label="搜索资料" placeholder="搜索资料" value={filter.q ?? ""} onChange={(event) => setFilter({ ...filter, q: event.target.value })} /></label>
+        <div className="library-search">
+          <MagnifyingGlass className="library-search-icon" size={14} aria-hidden="true" />
+          <input
+            ref={searchInput}
+            type="search"
+            aria-label="搜索资料"
+            placeholder="搜索资料"
+            value={filter.q ?? ""}
+            onChange={(event) => setFilter({ ...filter, q: event.target.value })}
+          />
+          {filter.q && (
+            <button
+              type="button"
+              className="library-search-clear"
+              aria-label="清除搜索"
+              onClick={() => {
+                setFilter({ ...filter, q: "" });
+                searchInput.current?.focus();
+              }}
+            >
+              <X size={11} weight="bold" aria-hidden="true" />
+            </button>
+          )}
+        </div>
         <button className="library-button" onClick={() => setDialog("history")}><LinkSimple size={16} />交付记录</button>
         <button className="library-button" disabled={!!busy || Boolean(activeId && !artifact)} onClick={() => askDelivery()}>创建交付</button>
-        <button className="library-button library-primary" disabled={!!busy} onClick={() => chooseFile()}><UploadSimple size={17} />上传</button>
-        <input ref={fileInput} hidden aria-label="上传文件" type="file" multiple accept={acceptFiles} onChange={(event) => { upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
-        <input ref={(node) => { folderInput.current = node; node?.setAttribute("webkitdirectory", ""); }} hidden aria-label="上传 HTML 原型文件夹" type="file" multiple onChange={(event) => { upload(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = ""; }} />
-      </header>
-      {(error || busy || notice) && <div className={error ? "library-status library-error" : "library-status"} role={error ? "alert" : "status"}>{error || busy || notice}</div>}
-      <div className="library-layout">
-        <aside className="library-sidebar">
-          <label className="library-field"><span>项目</span><select value={filter.projectTag ?? ""} onChange={(event) => setFilter({ ...filter, projectTag: event.target.value, taskId: undefined })}><option value="">全部项目</option>{projects.map((project) => <option key={project}>{project}</option>)}</select></label>
-          <label className="library-field"><span>标签</span><select value={filter.tagId ?? ""} onChange={(event) => setFilter({ ...filter, tagId: event.target.value })}><option value="">全部标签</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
-          <button className="library-button" onClick={() => setDialog("tags")}><Tag size={15} />管理标签</button>
-          <button className="library-button" disabled={!!busy} onClick={() => { uploadVersion.current = false; folderInput.current?.click(); }}><FolderOpen size={15} />上传原型文件夹</button>
-          {filter.taskId && <button className="library-button" onClick={() => setFilter({ ...filter, taskId: undefined })}>清除任务筛选</button>}
-        </aside>
-        <section className="library-files" aria-label="资料列表" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!busy) upload(Array.from(event.dataTransfer.files)); }}>
-          <div className="library-list-heading"><strong>资料</strong><span>{selectedCount ? `已选 ${selectedCount} 项` : `${visible.length} 项`}</span></div>
-          {visible.map((file) => (
-            <div className={file.id === activeId ? "library-file is-active" : "library-file"} key={file.id}>
-              <input type="checkbox" aria-label={`选择 ${file.title}`} checked={Boolean(checked[file.id])} disabled={!file.currentVersionId} onChange={() => toggleSelection(file)} />
-              <button type="button" aria-label={file.title} onClick={() => openArtifact(file.id)}>
-                <File size={18} /><span><strong>{file.title}</strong><small>{file.currentVersion?.fileName ?? "未完成上传"}{file.currentVersionNumber > 0 ? ` · v${file.currentVersionNumber}` : ""}</small></span>
+        <div className="library-upload-menu-wrap" ref={uploadMenuRef}>
+          <button
+            type="button"
+            className="library-button library-primary library-upload-trigger"
+            disabled={!!busy}
+            aria-haspopup="menu"
+            aria-expanded={uploadMenuOpen}
+            onClick={() => setUploadMenuOpen((open) => !open)}
+          >
+            <UploadSimple size={16} aria-hidden="true" />
+            <span>上传</span>
+            <CaretDown size={12} weight="bold" className={uploadMenuOpen ? "library-upload-caret is-open" : "library-upload-caret"} aria-hidden="true" />
+          </button>
+          {uploadMenuOpen && (
+            <div className="library-upload-menu" role="menu" aria-label="上传方式">
+              <button
+                type="button"
+                role="menuitem"
+                className="library-upload-menu-item"
+                onClick={() => chooseFile(false)}
+              >
+                <File size={15} aria-hidden="true" />
+                <span>上传文件</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="library-upload-menu-item"
+                onClick={() => chooseFolder()}
+              >
+                <FolderOpen size={15} aria-hidden="true" />
+                <span>上传文件夹</span>
               </button>
             </div>
-          ))}
-          {!visible.length && <div className="library-empty"><Archive size={24} /><p>{loading ? "正在加载资料…" : "没有符合条件的资料"}</p><button className="library-button" onClick={() => chooseFile()}>上传文件</button></div>}
+          )}
+        </div>
+        <input ref={fileInput} hidden aria-label="上传文件" type="file" multiple accept={acceptFiles} onChange={(event) => { upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
+        <input ref={(node) => { folderInput.current = node; node?.setAttribute("webkitdirectory", ""); }} hidden aria-label="上传文件夹" type="file" multiple onChange={(event) => { upload(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = ""; }} />
+      </header>
+      {(error || busy || notice) && <div className={error ? "library-status library-error" : "library-status"} role={error ? "alert" : "status"}>
+        {error || busy || notice}
+        {error.includes("「存储设置」") && <button type="button" className="library-button library-storage-shortcut" onClick={() => setDialog("storage")}>打开存储设置</button>}
+      </div>}
+      <div className="library-layout">
+        <aside className="library-sidebar">
+          <div className="library-sidebar-group" role="region" aria-label="项目筛选">
+            <div className="library-sidebar-heading">
+              <span>项目</span>
+            </div>
+            <ul className="library-nav-list">
+              <li>
+                <button
+                  type="button"
+                  className={!filter.projectTag ? "library-nav-item is-active" : "library-nav-item"}
+                  aria-pressed={!filter.projectTag}
+                  onClick={() => setFilter({ ...filter, projectTag: undefined, taskId: undefined })}
+                >
+                  <Archive size={14} className="library-nav-icon" aria-hidden="true" />
+                  <span className="library-nav-label">全部项目</span>
+                  <span className="library-nav-count">{artifacts.length}</span>
+                </button>
+              </li>
+              {projects.map((project) => {
+                const active = filter.projectTag === project;
+                return (
+                  <li key={project}>
+                    <button
+                      type="button"
+                      className={active ? "library-nav-item is-active" : "library-nav-item"}
+                      aria-pressed={active}
+                      title={project}
+                      onClick={() => setFilter({ ...filter, projectTag: project, taskId: undefined })}
+                    >
+                      <FolderSimple size={14} className="library-nav-icon" aria-hidden="true" />
+                      <span className="library-nav-label">{project}</span>
+                      <span className="library-nav-count">{projectCounts[project] ?? 0}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          <div className="library-sidebar-group" role="region" aria-label="标签筛选">
+            <div className="library-sidebar-heading">
+              <span>标签</span>
+              <button
+                type="button"
+                className="library-sidebar-action"
+                aria-label="管理标签"
+                onClick={() => setDialog("tags")}
+              >
+                管理
+              </button>
+            </div>
+            <div className="library-chip-list">
+              <button
+                type="button"
+                className={!filter.tagId ? "library-chip is-active" : "library-chip"}
+                aria-pressed={!filter.tagId}
+                onClick={() => setFilter({ ...filter, tagId: undefined })}
+              >
+                全部标签
+              </button>
+              {tags.map((tag) => {
+                const active = filter.tagId === tag.id;
+                return (
+                  <button
+                    type="button"
+                    key={tag.id}
+                    className={active ? "library-chip is-active" : "library-chip"}
+                    aria-pressed={active}
+                    title={tag.name}
+                    onClick={() => setFilter({ ...filter, tagId: active ? undefined : tag.id })}
+                  >
+                    {tag.name}
+                  </button>
+                );
+              })}
+            </div>
+            {tags.length === 0 && <p className="library-sidebar-hint">暂无标签 · 点管理添加</p>}
+          </div>
+          <div className="library-sidebar-footer">
+            {filter.taskId && (
+              <button type="button" className="library-button" onClick={() => setFilter({ ...filter, taskId: undefined })}>清除任务筛选</button>
+            )}
+            {storage && <div className="library-storage-usage" aria-label="存储用量">
+              {storage.mode === "default" ? <>
+                <strong>默认云空间</strong>
+                <progress aria-label="默认云空间用量" max={storage.defaultQuota.maxTotalBytes} value={storage.defaultQuota.usedBytes} />
+                <span>{formatStorageBytes(storage.defaultQuota.usedBytes)} / {formatStorageBytes(storage.defaultQuota.maxTotalBytes)}</span>
+              </> : <>
+                <strong>自定义阿里云 OSS</strong>
+                <span>已用 {formatStorageBytes(storage.customUsageBytes)}</span>
+              </>}
+            </div>}
+            <button type="button" className="library-button" aria-haspopup="dialog" disabled={!!busy} onClick={() => setDialog("storage")}><Gear size={15} aria-hidden="true" />存储设置</button>
+          </div>
+        </aside>
+        <section className="library-files" aria-label="资料列表" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!busy) void handleDrop(event.dataTransfer); }}>
+          <div className="library-list-heading"><strong>资料</strong><span>{selectedCount ? `已选 ${selectedCount} 项` : `${visible.length} 项`}</span></div>
+          {filter.taskId && (
+            <div className="library-task-filter-bar" role="status">
+              <div className="library-task-filter-info">
+                <LinkSimple size={13} aria-hidden="true" />
+                <span className="library-task-filter-text" title={activeFilterTask ? `当前任务：${activeFilterTask.title}` : "当前任务资料"}>
+                  {activeFilterTask ? activeFilterTask.title : "当前任务资料"}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="library-task-filter-clear"
+                onClick={() => setFilter({ ...filter, taskId: undefined, projectTag: undefined })}
+              >
+                显示全部
+              </button>
+            </div>
+          )}
+          {visible.map((file) => {
+            const fileTask = file.taskId ? taskById.get(file.taskId) : undefined;
+            return (
+              <div className={file.id === activeId ? "library-file is-active" : "library-file"} key={file.id}>
+                <input type="checkbox" aria-label={`选择 ${file.title}`} checked={Boolean(checked[file.id])} disabled={!file.currentVersionId} onChange={() => toggleSelection(file)} />
+                <button type="button" aria-label={file.title} onClick={() => openArtifact(file.id)}>
+                  <File size={18} />
+                  <span className="library-file-meta">
+                    <strong>{file.title}</strong>
+                    <small>{file.currentVersion?.fileName ?? "未完成上传"}{file.currentVersionNumber > 0 ? ` · v${file.currentVersionNumber}` : ""}</small>
+                    {file.taskId && (
+                      <span className="library-file-task-badge" title={fileTask ? `关联任务：${fileTask.title}` : "已关联任务"}>
+                        <LinkSimple size={11} aria-hidden="true" />
+                        <span>{fileTask ? fileTask.title : "已关联任务"}</span>
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+          {!visible.length && (
+            <div className="library-empty">
+              <Archive size={24} />
+              <p>{loading ? "正在加载资料…" : "没有符合条件的资料"}</p>
+              <div className="library-empty-actions">
+                <button type="button" className="library-button" disabled={!!busy} onClick={() => chooseFile()}>
+                  <File size={15} aria-hidden="true" />
+                  上传文件
+                </button>
+                <button type="button" className="library-button" disabled={!!busy} onClick={() => chooseFolder()}>
+                  <FolderOpen size={15} aria-hidden="true" />
+                  上传文件夹
+                </button>
+              </div>
+            </div>
+          )}
         </section>
         <section className="library-detail" aria-label="资料详情">
           {artifact ? (
             <>
               <header className="library-detail-header">
-                <div><h2>{artifact.title}</h2>{artifact.description && <p>{artifact.description}</p>}</div>
-                <button className="library-button" onClick={() => setDialog("metadata")}>编辑属性</button>
-                {artifact.taskId && <button className="library-button" onClick={() => void run("打开任务…", async () => { await libraryApi.focusTaskFromLibrary(artifact.taskId!); })}>查看任务</button>}
+                <div className="library-detail-title-group">
+                  <h2>{artifact.title}</h2>
+                  {artifact.description && <p>{artifact.description}</p>}
+                  <div className="library-detail-meta">
+                    {artifact.projectTag && (
+                      <span className="library-meta-project" title={`项目：${artifact.projectTag}`}>
+                        <FolderSimple size={12} aria-hidden="true" />
+                        <span>{artifact.projectTag}</span>
+                      </span>
+                    )}
+                    <div className="library-task-link-wrap" ref={taskPickerRef}>
+                      {artifact.taskId ? (
+                        <div className="library-task-capsule" role="group" aria-label="关联任务">
+                          <button
+                            type="button"
+                            className="library-task-capsule-jump"
+                            disabled={!!busy}
+                            title={linkedTask ? `跳转到任务：${linkedTask.title}` : "查看已关联任务"}
+                            onClick={() => void run("打开任务…", async () => { await libraryApi.focusTaskFromLibrary(artifact.taskId!); })}
+                          >
+                            <LinkSimple size={12} aria-hidden="true" />
+                            <span>{linkedTask ? linkedTask.title : "已关联任务"}</span>
+                          </button>
+                          <span className="library-task-capsule-divider" aria-hidden="true" />
+                          <button
+                            type="button"
+                            className="library-task-capsule-action"
+                            disabled={!!busy}
+                            aria-haspopup="dialog"
+                            aria-expanded={taskPickerOpen}
+                            onClick={() => { setTaskQuery(""); setTaskPickerOpen((open) => !open); }}
+                          >
+                            更换
+                          </button>
+                          <button
+                            type="button"
+                            className="library-task-capsule-action"
+                            disabled={!!busy}
+                            aria-label="取消关联"
+                            title="取消关联任务"
+                            onClick={() => unlinkArtifactTask(artifact)}
+                          >
+                            取消关联
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="library-task-link-trigger"
+                          disabled={!!busy}
+                          aria-haspopup="dialog"
+                          aria-expanded={taskPickerOpen}
+                          onClick={() => { setTaskQuery(""); setTaskPickerOpen((open) => !open); }}
+                        >
+                          <LinkSimple size={13} aria-hidden="true" />
+                          <span>关联任务</span>
+                        </button>
+                      )}
+                      {taskPickerOpen && (
+                        <div className="library-task-picker" role="dialog" aria-label="选择关联任务">
+                          <div className="library-task-picker-search">
+                            <MagnifyingGlass size={13} className="library-search-icon" aria-hidden="true" />
+                            <input
+                              ref={taskSearchInputRef}
+                              type="search"
+                              aria-label="搜索任务"
+                              placeholder="搜索任务标题或项目…"
+                              value={taskQuery}
+                              onChange={(event) => setTaskQuery(event.target.value)}
+                            />
+                            {taskQuery && (
+                              <button
+                                type="button"
+                                className="library-search-clear"
+                                aria-label="清除任务搜索"
+                                onClick={() => {
+                                  setTaskQuery("");
+                                  taskSearchInputRef.current?.focus();
+                                }}
+                              >
+                                <X size={10} weight="bold" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="library-task-picker-list" role="listbox" aria-label="任务列表">
+                            {filteredTasks.length === 0 ? (
+                              <p className="library-task-picker-empty">{tasks.length === 0 ? "暂无可关联的任务" : "没有匹配的任务"}</p>
+                            ) : filteredTasks.map((task) => {
+                              const status = getTaskStatusMeta(task, snapshot);
+                              const selected = artifact.taskId === task.id;
+                              return (
+                                <button
+                                  key={task.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selected}
+                                  className={selected ? "library-task-option is-selected" : "library-task-option"}
+                                  disabled={!!busy}
+                                  onClick={() => linkArtifactToTask(artifact, task)}
+                                >
+                                  <span className="library-task-option-main">
+                                    <span className="library-task-option-title">{task.title}</span>
+                                    <span className="library-task-option-meta">
+                                      <span className={`library-task-status is-${status.tone}`}>{status.label}</span>
+                                      {task.projectTag && <span className="library-task-project">{task.projectTag}</span>}
+                                    </span>
+                                  </span>
+                                  {selected && <Check size={14} weight="bold" className="library-task-option-check" aria-hidden="true" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {artifact.taskId && (
+                            <div className="library-task-picker-footer">
+                              <button
+                                type="button"
+                                className="library-task-picker-unlink"
+                                disabled={!!busy}
+                                onClick={() => unlinkArtifactTask(artifact)}
+                              >
+                                取消关联当前任务
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="library-detail-actions">
+                  <button type="button" className="library-button" onClick={() => setDialog("metadata")}>编辑属性</button>
+                </div>
               </header>
               <div className={versionsOpen ? "library-artifact-workspace" : "library-artifact-workspace library-preview-only"}>
                 <PreviewPane
@@ -270,9 +863,8 @@ export function LibraryWindow() {
                   viewingVersion={version ?? null}
                   isHistorical={Boolean(version && version.id !== artifact.currentVersionId)}
                   onBackToCurrent={() => setVersionId(undefined)}
-                  onDownloadOriginal={(number) => {
-                    const target = number === undefined ? version : artifact.versions.find((item) => item.versionNumber === number);
-                    if (target) void run("下载原件…", async () => { await libraryApi.saveOriginal(artifact.id, target.id, target.fileName); });
+                  onDownloadOriginal={() => {
+                    if (version) void run("下载原件…", async () => { await libraryApi.saveOriginal(artifact.id, version.id, version.fileName); });
                   }}
                   onRetryPreview={() => {
                     if (version) void run("重新生成预览…", async () => {
@@ -298,18 +890,11 @@ export function LibraryWindow() {
                     const target = artifact.versions.find((item) => item.versionNumber === number);
                     if (target) void run("恢复版本…", async () => {
                       const result = await libraryApi.restoreVersion(artifact.id, target.id);
+                      void refreshStorage();
                       setDetail(await libraryApi.getArtifact(artifact.id));
                       setVersionId(result.version.id);
                       await refresh();
                     });
-                  }}
-                  onDeliverVersion={(number) => {
-                    const target = artifact.versions.find((item) => item.versionNumber === number);
-                    if (target) askDelivery(target.id);
-                  }}
-                  onDownloadVersion={(number) => {
-                    const target = artifact.versions.find((item) => item.versionNumber === number);
-                    if (target) void run("下载原件…", async () => { await libraryApi.saveOriginal(artifact.id, target.id, target.fileName); });
                   }}
                   onUploadNewVersion={() => chooseFile(true)}
                 />
@@ -318,7 +903,8 @@ export function LibraryWindow() {
           ) : <div className="library-empty"><File size={28} /><p>{activeId ? "正在打开…" : "选择一份资料开始预览"}</p></div>}
         </section>
       </div>
-      {dialog && <div className="library-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDialog(null); }}>
+      {dialog === "storage" && <StorageSettings onClose={() => setDialog(null)} onConfig={updateStorage} />}
+      {dialog && dialog !== "storage" && <div className="library-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDialog(null); }}>
         <section className="library-dialog" aria-modal="true" role="dialog" aria-label="资料库操作" onKeyDown={(event) => { if (event.key === "Escape" && !busy) setDialog(null); }}>
           <header><h2>{dialog === "delivery" ? "创建交付" : dialog === "history" ? "交付记录" : dialog === "metadata" ? "编辑资料" : "管理标签"}</h2><button className="library-button" disabled={!!busy} onClick={() => setDialog(null)}>关闭</button></header>
           {dialog === "delivery" && (created ? (
@@ -326,16 +912,26 @@ export function LibraryWindow() {
           ) : (
             <form onSubmit={(event) => { event.preventDefault(); createShare(); }}>
               <label className="library-field">交付标题<input required maxLength={120} value={deliveryTitle} onChange={(event) => setDeliveryTitle(event.target.value)} /></label>
-              <label className="library-field">范围<select value={scope} onChange={(event) => setScope(event.target.value as LibraryDeliveryScopeType)}>
-                <option value="single">当前资料与版本</option><option value="selection">已选资料（{selectedCount}）</option><option value="project">项目资料</option>
-              </select></label>
-              {scope === "project" && <label className="library-field">项目<select value={deliveryProject} onChange={(event) => setDeliveryProject(event.target.value)}><option value="">选择项目</option>{projects.map((project) => <option key={project}>{project}</option>)}</select></label>}
+              <div className="library-field">
+                <span>范围</span>
+                <LibrarySelect label="范围" value={scope} onChange={(next) => setScope(next as LibraryDeliveryScopeType)} options={[
+                  { value: "single", label: "当前资料与版本" },
+                  { value: "selection", label: `已选资料（${selectedCount}）` },
+                  { value: "project", label: "项目资料" },
+                ]} />
+              </div>
+              {scope === "project" && <div className="library-field">
+                <span>项目</span>
+                <LibrarySelect label="交付项目" value={deliveryProject} onChange={setDeliveryProject}
+                  options={[{ value: "", label: "选择项目" }, ...projectOptions]} />
+              </div>}
               {scope === "selection" && Object.entries(checked).map(([id, chosen], index) => (
                 <div className="library-dialog-row library-share-item" key={id}>
                   <span>{artifacts.find((file) => file.id === id)?.title ?? "资料"}</span>
-                  {versionChoices[id]?.length ? <select aria-label={"第 " + (index + 1) + " 项版本"} value={chosen} onChange={(event) => setChecked({ ...checked, [id]: event.target.value })}>
-                    {versionChoices[id].filter((item) => item.uploadStatus === "ready").map((item) => <option key={item.id} value={item.id}>v{item.versionNumber}</option>)}
-                  </select> : null}
+                  {versionChoices[id]?.length ? <LibrarySelect label={`第 ${index + 1} 项版本`} value={chosen}
+                    onChange={(next) => setChecked({ ...checked, [id]: next })}
+                    options={versionChoices[id].filter((item) => item.uploadStatus === "ready")
+                      .map((item) => ({ value: item.id, label: `v${item.versionNumber}` }))} /> : null}
                   <button className="library-button" type="button" disabled={index === 0} onClick={() => moveSelection(index, -1)}>上移</button>
                   <button className="library-button" type="button" disabled={index === selectedCount - 1} onClick={() => moveSelection(index, 1)}>下移</button>
                   <button className="library-button" type="button" onClick={() => setChecked((current) => Object.fromEntries(Object.entries(current).filter(([itemId]) => itemId !== id)))}>移出</button>
@@ -353,10 +949,15 @@ export function LibraryWindow() {
           {dialog === "metadata" && artifact && <form onSubmit={(event) => {
             event.preventDefault();
             const values = new FormData(event.currentTarget);
+            const selectedTaskId = String(values.get("task")) || null;
+            const rawProject = String(values.get("project")).trim() || null;
+            const inferredProject = !rawProject && selectedTaskId
+              ? (taskById.get(selectedTaskId)?.projectTag ?? null)
+              : rawProject;
             void run("保存资料…", async () => {
               const updated = await libraryApi.updateArtifact(artifact.id, {
                 title: String(values.get("title")), description: String(values.get("description")) || null,
-                projectTag: String(values.get("project")) || null, taskId: String(values.get("task")) || null,
+                projectTag: inferredProject, taskId: selectedTaskId,
                 tagIds: values.getAll("tag").map(String),
               });
               setDetail(updated); setDialog(null); await refresh();
@@ -364,13 +965,24 @@ export function LibraryWindow() {
           }}>
             <label className="library-field">标题<input name="title" defaultValue={artifact.title} required /></label>
             <label className="library-field">说明<textarea name="description" defaultValue={artifact.description ?? ""} /></label>
-            <label className="library-field">项目<input list="library-project-options" name="project" defaultValue={artifact.projectTag ?? ""} /></label>
-            <datalist id="library-project-options">{projects.map((project) => <option key={project} value={project} />)}</datalist>
-            <label className="library-field">关联任务<select name="task" defaultValue={artifact.taskId ?? ""}><option value="">无</option>{snapshot?.tasks.map((task) => <option value={task.id} key={task.id}>{task.title}</option>)}</select></label>
+            <div className="library-field">
+              <label htmlFor="library-edit-project">项目</label>
+              <div className="library-edit-project">
+                <input id="library-edit-project" name="project" ref={metadataProjectRef} defaultValue={artifact.projectTag ?? ""} />
+                {projectOptions.length > 0 && <LibrarySelect label="选择已有项目" value=""
+                  options={[{ value: "", label: "选择已有项目" }, ...projectOptions]}
+                  onChange={(project) => { if (metadataProjectRef.current) metadataProjectRef.current.value = project; }} />}
+              </div>
+            </div>
+            <div className="library-field">
+              <span>关联任务</span>
+              <LibrarySelect label="关联任务" name="task" defaultValue={artifact.taskId ?? ""}
+                options={[{ value: "", label: "无" }, ...tasks.map((task) => ({ value: task.id, label: task.title }))]} />
+            </div>
             <fieldset className="library-tags"><legend>标签</legend>{tags.map((tag) => <label key={tag.id}><input type="checkbox" name="tag" value={tag.id} defaultChecked={artifact.tags.some((item) => item.id === tag.id)} />{tag.name}</label>)}</fieldset>
             <div className="library-dialog-actions"><button type="submit" className="library-button library-primary" disabled={!!busy}>保存</button><button type="button" className="library-button" disabled={!!busy} onClick={() => {
               if (!window.confirm("从资料库删除这份资料？")) return;
-              void run("删除资料…", async () => { await libraryApi.deleteArtifact(artifact.id); openArtifact(""); setDialog(null); await refresh(); });
+              void run("删除资料…", async () => { await libraryApi.deleteArtifact(artifact.id); void refreshStorage(); openArtifact(""); setDialog(null); await refresh(); });
             }}>删除资料</button></div>
           </form>}
           {dialog === "tags" && <>

@@ -123,13 +123,65 @@ async fn library_save_original(
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn open_library_window(app: tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<()> {
+async fn library_read_dropped_paths(paths: Vec<String>) -> Result<Vec<library_http::DroppedLocalEntry>> {
+    tauri::async_runtime::spawn_blocking(move || library_http::read_dropped_paths(paths))
+        .await
+        .map_err(|e| e.to_string())?
+}
+static LIBRARY_SIZED: AtomicBool = AtomicBool::new(false);
+
+fn emit_library_visibility(app: &tauri::AppHandle, open: bool) -> Result<()> {
+    app.emit("library-visibility", serde_json::json!({ "open": open }))
+        .map_err(|e| e.to_string())
+}
+
+fn show_library_window(app: &tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<()> {
     let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
+    if !LIBRARY_SIZED.swap(true, Ordering::SeqCst) {
+        if let Ok(area) = pet_rect(app).and_then(|p| monitor_rect(app, p)) {
+            let r = windows::default_library_rect(area);
+            let _ = w.set_size(LogicalSize::new(r.w, r.h));
+            let _ = w.set_position(LogicalPosition::new(r.x, r.y));
+        }
+    }
     let _ = w.unminimize();
     w.show().map_err(|e| e.to_string())?;
     w.set_focus().map_err(|e| e.to_string())?;
     app.emit_to("library", "library-context", filter)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    emit_library_visibility(app, true)
+}
+
+fn hide_library_window(app: &tauri::AppHandle) -> Result<()> {
+    let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
+    w.hide().map_err(|e| e.to_string())?;
+    emit_library_visibility(app, false)
+}
+
+#[tauri::command]
+fn open_library_window(app: tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<()> {
+    show_library_window(&app, filter)
+}
+
+#[tauri::command]
+fn toggle_library_window(app: tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<bool> {
+    let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
+    let visible = w.is_visible().map_err(|e| e.to_string())?
+        && !w.is_minimized().unwrap_or(false);
+    if visible {
+        hide_library_window(&app)?;
+        Ok(false)
+    } else {
+        show_library_window(&app, filter)?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn is_library_window_open(app: tauri::AppHandle) -> Result<bool> {
+    let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
+    Ok(w.is_visible().map_err(|e| e.to_string())?
+        && !w.is_minimized().unwrap_or(false))
 }
 #[tauri::command]
 fn focus_task_from_library(app: tauri::AppHandle, task_id: String) -> Result<()> {
@@ -198,6 +250,7 @@ struct Preferences {
     theme: Option<String>,
     panel_pinned: Option<bool>,
     card_pinned: Option<bool>,
+    show_library_mailbox: Option<bool>,
 }
 #[tauri::command]
 fn update_preferences(app: tauri::AppHandle, patch: Preferences) -> Result<Snapshot> {
@@ -236,6 +289,7 @@ fn update_preferences(app: tauri::AppHandle, patch: Preferences) -> Result<Snaps
     }
     if let Some(v) = patch.panel_pinned { st.panel_pinned = v; }
     if let Some(v) = patch.card_pinned { st.card_pinned = v; }
+    if let Some(v) = patch.show_library_mailbox { st.show_library_mailbox = v; }
     s.set_settings(st)?;
     let snapshot = broadcast(&app, &s)?;
     drop(s);
@@ -515,14 +569,22 @@ fn get_pet_position(app: tauri::AppHandle) -> Result<(f64, f64)> {
     Ok((r.x, r.y))
 }
 #[tauri::command]
-fn resize_pet(app: tauri::AppHandle, height: f64) -> Result<()> {
+fn resize_pet(app: tauri::AppHandle, height: f64, width: Option<f64>) -> Result<()> {
     if !height.is_finite() || !(230. ..=2000.).contains(&height) {
         return Err("卡片高度无效".into());
     }
+    if let Some(w) = width {
+        if !w.is_finite() || !(300. ..=640.).contains(&w) {
+            return Err("窗口宽度无效".into());
+        }
+    }
     let p = pet_rect(&app)?;
-    if (p.h - height).abs() < 1. { return Ok(()); }
+    let target_w = width.unwrap_or(p.w);
+    if (p.h - height).abs() < 1. && (p.w - target_w).abs() < 1. {
+        return Ok(());
+    }
     let area = monitor_rect(&app, p)?;
-    let r = windows::resized_pet(p, height, area);
+    let r = windows::resized_pet(windows::Rect { w: target_w, ..p }, height, area);
     let w = app.get_webview_window("pet").ok_or("窗口不存在")?;
     w.set_size(LogicalSize::new(r.w, r.h)).map_err(|e| e.to_string())?;
     w.set_position(LogicalPosition::new(r.x, r.y)).map_err(|e| e.to_string())
@@ -727,7 +789,10 @@ pub fn run() {
             library_upload_binary,
             library_fetch_binary,
             library_save_original,
+            library_read_dropped_paths,
             open_library_window,
+            toggle_library_window,
+            is_library_window_open,
             focus_task_from_library,
             save_task,
             save_tasks,
@@ -873,6 +938,8 @@ pub fn run() {
                 api.prevent_close();
                 if w.label() == "panel" {
                     let _ = hide_task_panel(w.app_handle());
+                } else if w.label() == "library" {
+                    let _ = hide_library_window(w.app_handle());
                 } else {
                     let _ = w.hide();
                 }

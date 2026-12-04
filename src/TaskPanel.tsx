@@ -55,7 +55,9 @@ export function TaskPanel({
   const taskPage = useRef<HTMLDivElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const [heightLimit, setHeightLimit] = useState(window.innerHeight);
+  const [heightSession, setHeightSession] = useState(0);
   const requestedHeight = useRef(0);
+  const tabSessionHeight = useRef(0);
   const [pageSize, setPageSize] = useState(6);
   const [pageSelection, setPageSelection] = useState({ key: "", index: 0 });
   const [error, setError] = useState("");
@@ -74,12 +76,33 @@ export function TaskPanel({
   const inProgress = todos.filter(task => taskWorkflow(snapshot, task).state !== "idle");
   const completedTasks = snapshot.tasks.filter(task => task.status === "completed").sort((a,b) => new Date(b.completedAt ?? b.updatedAt).getTime() - new Date(a.completedAt ?? a.updatedAt).getTime() || a.id.localeCompare(b.id));
   const listed = completed ? completedTasks.slice(0,15) : filter === "progress" ? inProgress : todos;
+  const switchFilter = (next: "todo" | "progress" | "completed") => {
+    if (next === filter) return;
+    if (panelVisible && view === "tasks" && requestedHeight.current > 0) {
+      tabSessionHeight.current = Math.max(tabSessionHeight.current, requestedHeight.current);
+    }
+    setFilter(next);
+  };
   useEffect(() => {
+    tabSessionHeight.current = 0;
+    requestedHeight.current = 0;
+    setFilter("todo");
+    setPageSelection({ key: "", index: 0 });
     if (panelVisible) {
-      setFilter("todo");
-      setPageSelection({ key: "", index: 0 });
+      setHeightSession((session) => session + 1);
     }
   }, [panelVisible]);
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      tabSessionHeight.current = 0;
+      requestedHeight.current = 0;
+      if (document.visibilityState === "visible") {
+        setHeightSession((session) => session + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
   const reminderKey = reminderIds.join("|");
   useEffect(()=>{if(reminderKey && view!=="editor"){setView("tasks");setFilter("todo");setPageSelection({key:"",index:0});}},[reminderKey]);
   const pageKey = completed ? "completed" : `${reminderKey}:${filter}:${groups.overdue.map(task => task.id).join("|")}`;
@@ -91,6 +114,7 @@ export function TaskPanel({
     if (api.panelHeightLimit) void api.panelHeightLimit().then(setHeightLimit).catch(() => {});
   }, [panelVisible]);
   useEffect(() => {
+    if (!panelVisible) return;
     const resize = (height: number) => {
       const next = Math.min(heightLimit, Math.max(260, Math.ceil(height)));
       if (requestedHeight.current === next) return;
@@ -138,7 +162,8 @@ export function TaskPanel({
       }
       const empty = area.querySelector<HTMLElement>(".empty, .empty-small");
       const content = cards?.scrollHeight || empty?.scrollHeight || 0;
-      resize(chrome + content + (pager?.offsetHeight || 0));
+      const measured = chrome + content + (pager?.offsetHeight || 0);
+      resize(Math.max(measured, tabSessionHeight.current));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(area);
@@ -146,7 +171,7 @@ export function TaskPanel({
     area.querySelectorAll<HTMLElement>(".task-row, .empty, .empty-small").forEach(node => observer.observe(node));
     measure();
     return () => observer.disconnect();
-  }, [view, editing, filter, snapshot, pageSize, pageIndex, heightLimit, snoozing, toast, error, notificationWarning]);
+  }, [panelVisible, heightSession, view, editing, filter, snapshot, pageSize, pageIndex, heightLimit, snoozing, toast, error, notificationWarning]);
   const turnPage = (index: number) => { setPageSelection({ key: pageKey, index }); setSnoozing(null); };
   const date = new Date();
   const dayText = `${date.getMonth() + 1}月${date.getDate()}日 ${["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()]}`;
@@ -191,7 +216,9 @@ export function TaskPanel({
     handledLibraryTask.current = taskFromLibrary;
     edit(task);
   }, [taskFromLibrary, snapshot.tasks]);
-  const libraryTask = view === "editor" ? editing : undefined;
+  const libraryTask = view === "editor" && editing
+    ? (snapshot.tasks.find((item) => item.id === editing.id) ?? editing)
+    : undefined;
   const libraryLabel = libraryTask ? "查看任务资料" : "资料库";
   function openLibrary() {
     setLibraryError("");
@@ -377,14 +404,14 @@ export function TaskPanel({
                 <div className="segmented-tabs">
                   <button
                     className={filter === "todo" ? "active" : ""}
-                    onClick={() => setFilter("todo")}
+                    onClick={() => switchFilter("todo")}
                   >
                     待办 {todos.length}
                   </button>
-                  <button className={filter === "progress" ? "active" : ""} onClick={() => setFilter("progress")}>进行中 {inProgress.length}</button>
+                  <button className={filter === "progress" ? "active" : ""} onClick={() => switchFilter("progress")}>进行中 {inProgress.length}</button>
                   <button
                     className={completed ? "active" : ""}
-                    onClick={() => setFilter("completed")}
+                    onClick={() => switchFilter("completed")}
                   >
                     已完成 {snapshot.tasks.length - todos.length}
                   </button>
@@ -414,6 +441,8 @@ export function TaskPanel({
                     <div className="empty">
                       <Sprite
                         pet={renderedPet(snapshot.settings.pet, snapshot.looksExpiresAt)}
+                        customPng={snapshot.customPetPng}
+                        customPoses={snapshot.settings.reduceMotion ? null : snapshot.customPetPoses}
                         still={snapshot.settings.reduceMotion}
                         state={
                           animation ??
@@ -427,7 +456,7 @@ export function TaskPanel({
                       />
                       <h2>{filter === "progress" ? "还没有进行中的任务" : "暂无待办任务"}</h2>
                       {filter === "progress" && <p>在待办中点击开始做，多个任务可以同时进行。</p>}
-                      <button className="primary" onClick={() => filter === "progress" ? setFilter("todo") : edit()}>
+                      <button className="primary" onClick={() => filter === "progress" ? switchFilter("todo") : edit()}>
                         <Plus size={18} />
                         <span>{filter === "progress" ? "查看待办" : "记下第一件事"}</span>
                       </button>

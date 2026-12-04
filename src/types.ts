@@ -44,6 +44,7 @@ export interface Settings {
   showHint: boolean;
   panelPinned?: boolean;
   cardPinned?: boolean;
+  showLibraryMailbox?: boolean;
   theme: Theme;
   petX: number | null;
   petY: number | null;

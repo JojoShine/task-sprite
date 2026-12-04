@@ -22,7 +22,7 @@ interface Props {
   viewingVersion: LibraryVersionSummary | null;
   isHistorical: boolean;
   onBackToCurrent: () => void;
-  onDownloadOriginal: (versionNumber?: number) => Promise<void> | void;
+  onDownloadOriginal: () => Promise<void> | void;
   onRetryPreview: () => Promise<void> | void;
   onOpenDelivery: () => void;
   onToggleVersions: () => void;
@@ -80,7 +80,7 @@ export function PreviewPane({ artifact, viewingVersion: version, isHistorical, o
         <button className="library-button" onClick={onOpenDelivery}>交付此版本</button>
         <button className="library-button" aria-pressed={versionsOpen} onClick={onToggleVersions}>版本历史</button>
       </div>
-      <div className="library-preview-content">
+      <div className="library-preview-content" role="region" aria-label="资料正文" tabIndex={0}>
         {error ? <p role="alert">{error}</p> : !preview ? <p>正在加载预览…</p> :
           preview.type === "binary" && objectUrl ? preview.mimeType.startsWith("image/")
             ? <img className="library-preview-image" src={objectUrl} alt={artifact.title} />

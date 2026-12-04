@@ -9,11 +9,9 @@ interface Props {
   onClose: () => void;
   onSelectVersion: (versionNumber: number) => void;
   onRestoreVersion: (versionNumber: number) => Promise<void> | void;
-  onDeliverVersion: (versionNumber: number) => void;
-  onDownloadVersion: (versionNumber: number) => void;
   onUploadNewVersion: () => void;
 }
-export function VersionInspector({ open, artifact, viewingVersionNumber, busyAction, onClose, onSelectVersion, onRestoreVersion, onDeliverVersion, onDownloadVersion, onUploadNewVersion }: Props) {
+export function VersionInspector({ open, artifact, viewingVersionNumber, busyAction, onClose, onSelectVersion, onRestoreVersion, onUploadNewVersion }: Props) {
   if (!open) return null;
   return <aside className="library-version-inspector" aria-label="版本历史">
     <div className="library-preview-toolbar"><strong>版本历史</strong><button className="library-button" onClick={onClose}>收起</button></div>
@@ -27,13 +25,9 @@ export function VersionInspector({ open, artifact, viewingVersionNumber, busyAct
         </button>
         <small>{formatShortTime(version.createdAt)} · {formatFileSize(version.sizeBytes)}</small>
         {version.note && <p>{version.note}</p>}
-        {viewing && <div className="library-version-actions">
-          <button className="library-button" disabled={!!busyAction} onClick={() => onDownloadVersion(version.versionNumber)}>下载</button>
-          <button className="library-button" disabled={!!busyAction} onClick={() => onDeliverVersion(version.versionNumber)}>交付</button>
-          {!current && <button className="library-button" disabled={!!busyAction} onClick={() => {
-            if (window.confirm(`将 v${version.versionNumber} 恢复成一个新版本？`)) void onRestoreVersion(version.versionNumber);
-          }}>恢复为新版本</button>}
-        </div>}
+        {viewing && !current && <button className="library-button library-version-restore" disabled={!!busyAction} onClick={() => {
+          if (window.confirm(`将 v${version.versionNumber} 恢复成一个新版本？`)) void onRestoreVersion(version.versionNumber);
+        }}>恢复为新版本</button>}
       </li>;
     })}</ol>
   </aside>;

@@ -61,7 +61,13 @@ export function Settings({
   const reminders = useRef<HTMLElement>(null);
   useEffect(() => { if(section === "reminders") reminders.current?.scrollIntoView?.({block:"start"}); }, [section]);
   const [draft, setDraft] = useState(settings);
-  useEffect(() => { setDraft(current => ({...current, cardPinned:settings.cardPinned ?? false})); }, [settings.cardPinned]);
+  useEffect(() => {
+    setDraft(current => ({
+      ...current,
+      cardPinned: settings.cardPinned ?? false,
+      showLibraryMailbox: settings.showLibraryMailbox ?? true,
+    }));
+  }, [settings.cardPinned, settings.showLibraryMailbox]);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -185,6 +191,8 @@ export function Settings({
         <h3>桌宠任务卡</h3>
         <label className="toggle">固定任务卡<input type="checkbox" checked={draft.cardPinned ?? false} disabled={busy} onChange={e=>void update({cardPinned:e.target.checked})}/></label>
         <p className="micro">只固定机器人上方的小卡片，任务窗口打开或关闭都不影响它；关闭此开关即可收起小卡片。</p>
+        <label className="toggle">底部栏显示资料库入口<input type="checkbox" checked={draft.showLibraryMailbox !== false} disabled={busy} onChange={e=>void update({showLibraryMailbox:e.target.checked})}/></label>
+        <p className="micro">在桌宠底部状态栏右侧显示资料库文件夹入口，点击可打开资料库，或直接拖入文件 / HTML 目录投递。</p>
       </section>
       <CompanionSettings settings={settings} customPet={customPet} customActions={customActions} onChange={onChange} onWardrobe={onWardrobe}/>
       <fieldset className="theme-field">

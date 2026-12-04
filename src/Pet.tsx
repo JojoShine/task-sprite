@@ -2,6 +2,7 @@ import { useState, useRef, useLayoutEffect, useEffect } from "react";
 import { Check, Play, Pause, Hourglass, CaretLeft, CaretRight } from "@phosphor-icons/react";
 import { plannedLooks, renderedPet } from "./looks";
 import { TaskBubble } from "./TaskBubble";
+import { PetMailbox } from "./components/PetMailbox";
 import { createDragSession } from "./drag";
 import type { PetId, VisualState, Snapshot, Task, PetPoses } from "./types";
 import { groupTasks, isQuietTime, daysOverdue } from "./domain";
@@ -294,10 +295,19 @@ export function Pet({
           still={s.reduceMotion || quiet}
         />
       </button>
-      <span className="pet-count" role="status" aria-label={`任务状态：待办${ordered.length}项，延期${groups.overdue.length}项，正在做${workingCount + waitingCount}项`}>
-        <span>待办 <strong>{ordered.length}</strong></span><span>延期 <b>{groups.overdue.length}</b></span>
-        <span>正在做 <strong>{workingCount + waitingCount}</strong></span>
-      </span>
+      <div className={`pet-count${s.showLibraryMailbox !== false ? " has-library" : ""}`}>
+        <span
+          className="pet-count-metrics"
+          role="status"
+          aria-label={`任务状态：待办${ordered.length}项，延期${groups.overdue.length}项，正在做${workingCount + waitingCount}项`}
+          onClick={() => void api.toggle()}
+        >
+          <span>待办 <strong>{ordered.length}</strong></span>
+          <span>延期 <b>{groups.overdue.length}</b></span>
+          <span>正在做 <strong>{workingCount + waitingCount}</strong></span>
+        </span>
+        {s.showLibraryMailbox !== false && <PetMailbox />}
+      </div>
     </div>
   );
 }
