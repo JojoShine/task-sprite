@@ -29,7 +29,15 @@ try {
   if (fingerprint !== metadata.callerCertificateSha1) throw Error('Original macOS signing identity mismatch');
   const out = path.resolve('release-packages');mkdirSync(out,{recursive:true});
   const archive = path.join(out,`Task-Sprite-${version}-macos-${arch}.app.tar.gz`);
-  run('/usr/bin/tar',['-czf',archive,'-C',path.dirname(app),path.basename(app)]);
+  // The updater strips the .app directory from each entry before unpacking.
+  // AppleDouble files such as ._Task Sprite.app must never reach that step.
+  run('/usr/bin/tar',['--no-mac-metadata','--no-xattrs','-czf',archive,'-C',path.dirname(app),path.basename(app)]);
+  const entries = run('/usr/bin/tar',['-tzf',archive]).trim().split('\n');
+  const bundleRoot = path.basename(app) + '/';
+  if (!entries.some(entry => entry.startsWith(bundleRoot + 'Contents/MacOS/'))
+      || entries.some(entry => !entry.startsWith(bundleRoot) || entry.split('/').some(part => part.startsWith('._')))) {
+    throw Error('Updater archive contains files outside the macOS application bundle');
+  }
   run('node_modules/.bin/tauri',['signer','sign',archive,'--app-version',version]);
   const imageRoot = path.join(temporary,'dmg');mkdirSync(imageRoot);
   run('/usr/bin/ditto',[app,path.join(imageRoot,'Task Sprite.app')]);
