@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Archive, CaretDown, Check, File, FolderOpen, FolderSimple, Gear, LinkSimple, MagnifyingGlass, Plus, UploadSimple, X } from "@phosphor-icons/react";
+import { Archive, CaretDown, Check, File, FolderOpen, FolderSimple, Gear, LinkSimple, MagnifyingGlass, Plus, Trash, UploadSimple, X } from "@phosphor-icons/react";
 import { api, message } from "../api";
 import type { Snapshot, Task } from "../types";
 import { useTheme } from "../useTheme";
@@ -15,7 +15,8 @@ import { VersionInspector } from "./VersionInspector";
 import "./library-window.css";
 
 const acceptFiles = ".docx,.xlsx,.pptx,.pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.avif,.svg,.md,.markdown,.html,.htm,.zip";
-type Dialog = "delivery" | "history" | "metadata" | "tags" | "storage" | null;
+type Dialog = "delivery" | "history" | "metadata" | "tags" | "storage" | "delete" | null;
+const copyNotice = "链接已复制";
 
 function getTaskStatusMeta(task: Task, snapshot?: Snapshot): { label: string; rank: number; tone: "active" | "todo" | "done" } {
   if (task.status === "completed") {
@@ -207,6 +208,12 @@ export function LibraryWindow() {
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [taskPickerOpen]);
+
+  useEffect(() => {
+    if (notice !== copyNotice) return;
+    const timer = window.setTimeout(() => setNotice(""), 2000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label);
@@ -479,7 +486,22 @@ export function LibraryWindow() {
   function copyLink(item: LibraryDeliverySummary) {
     void run("复制链接…", async () => {
       await navigator.clipboard.writeText(shareLink(item));
-      setNotice("链接已复制");
+      setNotice(copyNotice);
+    });
+  }
+
+  function deleteArtifact(target: LibraryArtifactDetail) {
+    void run("删除资料…", async () => {
+      await libraryApi.deleteArtifact(target.id);
+      setArtifacts((files) => files.filter((file) => file.id !== target.id));
+      setChecked((selection) => {
+        const remaining = { ...selection };
+        delete remaining[target.id];
+        return remaining;
+      });
+      openArtifact("");
+      setDialog(null);
+      void refreshStorage();
     });
   }
 
@@ -494,6 +516,7 @@ export function LibraryWindow() {
   }
 
   const selectedCount = Object.keys(checked).length;
+  const bannerError = dialog === "delete" ? "" : error;
   const canShare = scope === "project" ? Boolean(deliveryProject) : scope === "selection" ? selectedCount > 0 : Boolean(version);
   return (
     <main className="library-window">
@@ -564,8 +587,8 @@ export function LibraryWindow() {
         <input ref={fileInput} hidden aria-label="上传文件" type="file" multiple accept={acceptFiles} onChange={(event) => { upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
         <input ref={(node) => { folderInput.current = node; node?.setAttribute("webkitdirectory", ""); }} hidden aria-label="上传文件夹" type="file" multiple onChange={(event) => { upload(Array.from(event.currentTarget.files ?? []), true); event.currentTarget.value = ""; }} />
       </header>
-      {(error || busy || notice) && <div className={error ? "library-status library-error" : "library-status"} role={error ? "alert" : "status"}>
-        {error || busy || notice}
+      {(bannerError || busy || notice) && <div className={bannerError ? "library-status library-error" : "library-status"} role={bannerError ? "alert" : "status"}>
+        {bannerError || busy || notice}
         {error.includes("「存储设置」") && <button type="button" className="library-button library-storage-shortcut" onClick={() => setDialog("storage")}>打开存储设置</button>}
       </div>}
       <div className="library-layout">
@@ -855,6 +878,10 @@ export function LibraryWindow() {
                 </div>
                 <div className="library-detail-actions">
                   <button type="button" className="library-button" onClick={() => setDialog("metadata")}>编辑属性</button>
+                  <button type="button" className="library-button library-danger" disabled={!!busy} onClick={() => {
+                    setError("");
+                    setDialog("delete");
+                  }}><Trash size={15} aria-hidden="true" />删除资料</button>
                 </div>
               </header>
               <div className={versionsOpen ? "library-artifact-workspace" : "library-artifact-workspace library-preview-only"}>
@@ -905,8 +932,8 @@ export function LibraryWindow() {
       </div>
       {dialog === "storage" && <StorageSettings onClose={() => setDialog(null)} onConfig={updateStorage} />}
       {dialog && dialog !== "storage" && <div className="library-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDialog(null); }}>
-        <section className="library-dialog" aria-modal="true" role="dialog" aria-label="资料库操作" onKeyDown={(event) => { if (event.key === "Escape" && !busy) setDialog(null); }}>
-          <header><h2>{dialog === "delivery" ? "创建交付" : dialog === "history" ? "交付记录" : dialog === "metadata" ? "编辑资料" : "管理标签"}</h2><button className="library-button" disabled={!!busy} onClick={() => setDialog(null)}>关闭</button></header>
+        <section className="library-dialog" aria-modal="true" role="dialog" aria-label={dialog === "delete" ? "删除资料" : "资料库操作"} aria-describedby={dialog === "delete" ? "library-delete-detail" : undefined} onKeyDown={(event) => { if (event.key === "Escape" && !busy) setDialog(null); }}>
+          <header><h2>{dialog === "delivery" ? "创建交付" : dialog === "history" ? "交付记录" : dialog === "metadata" ? "编辑资料" : dialog === "delete" ? "删除资料" : "管理标签"}</h2><button className="library-button" disabled={!!busy} onClick={() => setDialog(null)}>关闭</button></header>
           {dialog === "delivery" && (created ? (
             <><label className="library-field">公开交付链接<input value={shareLink(created)} readOnly /></label><button className="library-button library-primary" disabled={!runtime || !!busy} onClick={() => copyLink(created)}>复制链接</button></>
           ) : (
@@ -946,6 +973,14 @@ export function LibraryWindow() {
             {deliveries.length === 0 && <p className="library-muted">还没有交付链接。</p>}
             {deliveries.map((item) => <div className="library-dialog-row" key={item.id}><span><strong>{item.title}</strong><small>{item.items.length} 个文件 · {item.status === "active" ? "有效" : "已撤销"}</small></span>{item.status === "active" && <><button className="library-button" onClick={() => copyLink(item)} disabled={!!busy || !runtime}>复制链接</button><button className="library-button" disabled={!!busy} onClick={() => revoke(item)}>撤销</button></>}</div>)}
           </>}
+          {dialog === "delete" && artifact && <>
+            <p id="library-delete-detail">从资料库中删除「{artifact.title}」？已创建的交付链接仍可访问，可在交付记录中撤销。</p>
+            {error && <p className="library-error library-delete-error" role="alert">{error}</p>}
+            <div className="library-dialog-actions">
+              <button type="button" className="library-button" autoFocus disabled={!!busy} onClick={() => setDialog(null)}>取消</button>
+              <button type="button" className="library-button library-danger" disabled={!!busy} onClick={() => deleteArtifact(artifact)}>确认删除</button>
+            </div>
+          </>}
           {dialog === "metadata" && artifact && <form onSubmit={(event) => {
             event.preventDefault();
             const values = new FormData(event.currentTarget);
@@ -980,10 +1015,7 @@ export function LibraryWindow() {
                 options={[{ value: "", label: "无" }, ...tasks.map((task) => ({ value: task.id, label: task.title }))]} />
             </div>
             <fieldset className="library-tags"><legend>标签</legend>{tags.map((tag) => <label key={tag.id}><input type="checkbox" name="tag" value={tag.id} defaultChecked={artifact.tags.some((item) => item.id === tag.id)} />{tag.name}</label>)}</fieldset>
-            <div className="library-dialog-actions"><button type="submit" className="library-button library-primary" disabled={!!busy}>保存</button><button type="button" className="library-button" disabled={!!busy} onClick={() => {
-              if (!window.confirm("从资料库删除这份资料？")) return;
-              void run("删除资料…", async () => { await libraryApi.deleteArtifact(artifact.id); void refreshStorage(); openArtifact(""); setDialog(null); await refresh(); });
-            }}>删除资料</button></div>
+            <div className="library-dialog-actions"><button type="submit" className="library-button library-primary" disabled={!!busy}>保存</button></div>
           </form>}
           {dialog === "tags" && <>
             <form className="library-dialog-row" onSubmit={(event) => {

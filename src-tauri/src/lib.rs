@@ -137,6 +137,7 @@ fn emit_library_visibility(app: &tauri::AppHandle, open: bool) -> Result<()> {
 
 fn show_library_window(app: &tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<()> {
     let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
+    let was_open = w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false);
     if !LIBRARY_SIZED.swap(true, Ordering::SeqCst) {
         if let Ok(area) = pet_rect(app).and_then(|p| monitor_rect(app, p)) {
             let r = windows::default_library_rect(area);
@@ -147,8 +148,10 @@ fn show_library_window(app: &tauri::AppHandle, filter: Option<serde_json::Value>
     let _ = w.unminimize();
     w.show().map_err(|e| e.to_string())?;
     w.set_focus().map_err(|e| e.to_string())?;
-    app.emit_to("library", "library-context", filter)
-        .map_err(|e| e.to_string())?;
+    if filter.is_some() || !was_open {
+        app.emit_to("library", "library-context", filter)
+            .map_err(|e| e.to_string())?;
+    }
     emit_library_visibility(app, true)
 }
 
@@ -161,20 +164,6 @@ fn hide_library_window(app: &tauri::AppHandle) -> Result<()> {
 #[tauri::command]
 fn open_library_window(app: tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<()> {
     show_library_window(&app, filter)
-}
-
-#[tauri::command]
-fn toggle_library_window(app: tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<bool> {
-    let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
-    let visible = w.is_visible().map_err(|e| e.to_string())?
-        && !w.is_minimized().unwrap_or(false);
-    if visible {
-        hide_library_window(&app)?;
-        Ok(false)
-    } else {
-        show_library_window(&app, filter)?;
-        Ok(true)
-    }
 }
 
 #[tauri::command]
@@ -791,7 +780,6 @@ pub fn run() {
             library_save_original,
             library_read_dropped_paths,
             open_library_window,
-            toggle_library_window,
             is_library_window_open,
             focus_task_from_library,
             save_task,

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { Snapshot, Task } from "../types";
@@ -20,6 +20,7 @@ vi.mock("./api", async (importOriginal) => ({
     listArtifacts: vi.fn(),
     getArtifact: vi.fn(),
     updateArtifact: vi.fn(),
+    deleteArtifact: vi.fn(),
     focusTaskFromLibrary: vi.fn(async () => {}),
     listTags: vi.fn(async () => []),
     listDeliveries: vi.fn(async () => []),
@@ -192,6 +193,53 @@ it("freezes the previewed version into the public share", async () => {
   })));
   const link = await screen.findByLabelText("公开交付链接") as HTMLInputElement;
   expect(link.value).toBe("http://127.0.0.1:4173/share/?token=test_token_1234");
+  const writeText = vi.fn(async () => {});
+  const previousClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  vi.useFakeTimers();
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "复制链接" })); });
+    expect(writeText).toHaveBeenCalledWith(link.value);
+    expect(screen.getByText("链接已复制")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.queryByText("链接已复制")).toBeNull();
+    expect(screen.getByLabelText("公开交付链接")).toBe(link);
+  } finally {
+    vi.useRealTimers();
+    if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("offers deletion in the detail toolbar, allows canceling, and clears a deleted file from the selection", async () => {
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValueOnce([artifact]).mockResolvedValue([]);
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue(artifact);
+  vi.mocked(libraryApi.deleteArtifact).mockRejectedValueOnce(new Error("暂时无法删除"))
+    .mockResolvedValue({ deleted: true, id: artifact.id, deletedAt: "" });
+  render(<LibraryWindow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "选择 Brief" }));
+  expect(screen.getByText("已选 1 项")).toBeTruthy();
+
+  fireEvent.click(await screen.findByRole("button", { name: "删除资料" }));
+  let confirmation = within(screen.getByRole("dialog", { name: "删除资料" }));
+  expect(confirmation.getByText(/已创建的交付链接仍可访问/)).toBeTruthy();
+  fireEvent.click(confirmation.getByRole("button", { name: "取消" }));
+  expect(libraryApi.deleteArtifact).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "删除资料" }));
+  confirmation = within(screen.getByRole("dialog", { name: "删除资料" }));
+  fireEvent.click(confirmation.getByRole("button", { name: "确认删除" }));
+  expect((await confirmation.findByRole("alert")).textContent).toContain("暂时无法删除");
+  expect(screen.getByRole("button", { name: "Brief" })).toBeTruthy();
+  expect(screen.getByText("已选 1 项")).toBeTruthy();
+
+  fireEvent.click(confirmation.getByRole("button", { name: "确认删除" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Brief" })).toBeNull());
+  expect(libraryApi.deleteArtifact).toHaveBeenCalledTimes(2);
+  expect(libraryApi.deleteArtifact).toHaveBeenCalledWith(artifact.id);
+  expect(screen.queryByText("已选 1 项")).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "删除资料" })).toBeNull();
 });
 
 it("uses the library listbox for metadata choices and submits the selected task", async () => {

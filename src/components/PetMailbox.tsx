@@ -425,12 +425,7 @@ export function PetMailbox() {
     e.stopPropagation();
     e.currentTarget.blur();
     void libraryApi
-      .toggleLibraryWindow()
-      .then((open) => {
-        if (mountedRef.current && typeof open === "boolean") {
-          setLibraryOpen(open);
-        }
-      })
+      .openLibraryWindow()
       .catch((error) => {
         if (mountedRef.current) {
           showBubble({
@@ -584,15 +579,10 @@ export function PetMailbox() {
         data-testid="pet-mailbox-button"
         data-folder-open={isDragOver || libraryOpen ? "true" : "false"}
         data-library-open={libraryOpen ? "true" : "false"}
-        aria-pressed={libraryOpen}
-        aria-label={
-          libraryOpen
-            ? "资料库已打开：点击关闭，或拖入文件/HTML目录直接投递"
-            : "资料库：点击打开，或拖入文件/HTML目录直接投递"
-        }
+        aria-label="打开资料库"
         title={
           libraryOpen
-            ? "点击关闭资料库，或拖入文件/HTML目录直接投递"
+            ? "资料库：点击切到前台，或拖入文件/HTML目录直接投递"
             : "资料库：点击打开，或拖入文件/HTML目录直接投递"
         }
         onClick={handleClick}

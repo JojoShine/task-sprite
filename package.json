@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.16",
-  "releaseNotes": "新增资料库，支持关联任务、多格式预览、自定义阿里云 OSS、版本历史和固定版本交付。",
+  "version": "0.2.17",
+  "releaseNotes": "优化资料库窗口的打开与置前、PDF 分享预览高度和复制反馈，让删除入口更易找到，并支持自定义阿里云 OSS 签名直传。",
   "private": true,
   "type": "module",
   "scripts": {

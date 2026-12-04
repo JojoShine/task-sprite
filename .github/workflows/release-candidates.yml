@@ -16,6 +16,10 @@ on:
         description: Rebuild the Apple Silicon package on the macOS 15 runner
         type: boolean
         default: false
+      use_local_apple_silicon:
+        description: Build Windows and Intel Mac only, using a separately verified Apple Silicon archive
+        type: boolean
+        default: false
       apple_silicon_run_id:
         description: Use a replacement verified Apple Silicon package from this run
         type: string
@@ -43,6 +47,8 @@ jobs:
         include: >-
           ${{ fromJSON(inputs.apple_silicon_only
             && '[{"os":"macos-15","platform":"macos-aarch64"}]'
+            || inputs.use_local_apple_silicon
+            && '[{"os":"windows-latest","platform":"windows-x86_64"},{"os":"macos-15-intel","platform":"macos-x86_64"}]'
             || '[{"os":"windows-latest","platform":"windows-x86_64"},{"os":"macos-26","platform":"macos-aarch64"},{"os":"macos-15-intel","platform":"macos-x86_64"}]') }}
     runs-on: ${{ matrix.os }}
     steps:

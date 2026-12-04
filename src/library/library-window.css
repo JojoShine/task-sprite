@@ -110,6 +110,8 @@
   white-space: nowrap;
 }
 .library-button:hover { background: var(--surface-hover); }
+.library-button.library-danger { color: var(--red); }
+#library-delete-detail, .library-delete-error { margin-bottom: 12px; overflow-wrap: anywhere; }
 .library-primary { background: var(--button-bg); border-color: transparent; color: var(--button-text); }
 .library-primary:hover { background: var(--button-hover); }
 .library-upload-menu-wrap {

@@ -509,10 +509,6 @@ export function openLibraryWindow(filter?: LibraryWindowFilter | null): Promise<
   return invoke<void>("open_library_window", { filter: filter ?? null });
 }
 
-export function toggleLibraryWindow(filter?: LibraryWindowFilter | null): Promise<boolean> {
-  return invoke<boolean>("toggle_library_window", { filter: filter ?? null });
-}
-
 export function isLibraryWindowOpen(): Promise<boolean> {
   return invoke<boolean>("is_library_window_open");
 }
@@ -549,7 +545,6 @@ export const libraryApi = {
   revokeDelivery,
   readDroppedPaths,
   openLibraryWindow,
-  toggleLibraryWindow,
   isLibraryWindowOpen,
   focusTaskFromLibrary,
   buildSandboxUrl,

@@ -173,60 +173,45 @@ describe("Pet bottom-bar library folder entry", () => {
     expect(container.querySelector(".pet-library-divider")).toBeNull();
   });
 
-  it("toggles the library window on folder click, blurs focus, clears active state on second click or window close event, while clicking status text still opens the task panel", async () => {
+  it("opens or focuses the library on every folder click and clears the open state on native close", async () => {
     vi.spyOn(libraryApi, "isLibraryWindowOpen").mockResolvedValue(false);
-    const toggleSpy = vi
-      .spyOn(libraryApi, "toggleLibraryWindow")
-      .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
-
+    const openSpy = vi.spyOn(libraryApi, "openLibraryWindow").mockResolvedValue(undefined);
     render(<Pet snapshot={baseSnapshot} animation={null} onSnapshot={() => {}} />);
 
     const button = screen.getByTestId("pet-mailbox-button");
-    expect(button.classList.contains("is-open")).toBe(false);
-    expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(button.getAttribute("data-library-open")).toBe("false");
-
-    // First click opens the library and enters active open state without retaining DOM focus
-    button.focus();
-    fireEvent.click(button);
-    await waitFor(() => expect(toggleSpy).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(button.classList.contains("is-open")).toBe(true));
-    expect(button.getAttribute("aria-pressed")).toBe("true");
-    expect(button.getAttribute("data-library-open")).toBe("true");
-    expect(button.getAttribute("data-folder-open")).toBe("true");
-    expect(document.activeElement).not.toBe(button);
-    expect(api.toggle).not.toHaveBeenCalled();
-
-    // Second click closes the library and immediately clears active state
-    fireEvent.click(button);
-    await waitFor(() => expect(toggleSpy).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(button.classList.contains("is-open")).toBe(false));
-    expect(button.getAttribute("aria-pressed")).toBe("false");
-    expect(button.getAttribute("data-library-open")).toBe("false");
-    expect(button.getAttribute("data-folder-open")).toBe("false");
-    expect(document.activeElement).not.toBe(button);
-
-    // Re-open, then simulate closing via the native library window close button ("library-visibility": { open: false })
-    fireEvent.click(button);
-    await waitFor(() => expect(button.classList.contains("is-open")).toBe(true));
     await waitFor(() => expect(eventHandlers.get("library-visibility")?.size ?? 0).toBeGreaterThan(0));
-
-    act(() => {
+    const setNativeVisibility = (open: boolean) => act(() => {
       for (const handler of eventHandlers.get("library-visibility") ?? []) {
-        handler({ payload: { open: false } });
+        handler({ payload: { open } });
       }
     });
+
+    button.focus();
+    fireEvent.click(button);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(button.hasAttribute("aria-pressed")).toBe(false);
+    expect(document.activeElement).not.toBe(button);
+    setNativeVisibility(true);
+    expect(button.classList.contains("is-open")).toBe(true);
+    expect(button.getAttribute("title")).toContain("切到前台");
+
+    fireEvent.click(button);
+    expect(openSpy).toHaveBeenCalledTimes(2);
+    expect(button.getAttribute("data-library-open")).toBe("true");
+    expect(api.toggle).not.toHaveBeenCalled();
+    setNativeVisibility(false);
     expect(button.classList.contains("is-open")).toBe(false);
-    expect(button.getAttribute("aria-pressed")).toBe("false");
-    expect(button.getAttribute("data-library-open")).toBe("false");
     expect(button.getAttribute("data-folder-open")).toBe("false");
 
-    // Clicking the status metrics still opens the task panel independently
+    fireEvent.click(button);
+    expect(openSpy).toHaveBeenCalledTimes(3);
+    setNativeVisibility(true);
+    expect(button.getAttribute("data-library-open")).toBe("true");
+
     fireEvent.click(screen.getByRole("status", { name: "任务状态：待办0项，延期0项，正在做0项" }));
     expect(api.toggle).toHaveBeenCalledTimes(1);
-    expect(toggleSpy).toHaveBeenCalledTimes(3);
+    expect(openSpy).toHaveBeenCalledTimes(3);
   });
 
   it("creates a new artifact on HTML5 file drop, switches folder icon to open state on dragOver, shows delivered bubble, and opens library on button click", async () => {
