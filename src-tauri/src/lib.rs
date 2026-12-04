@@ -761,6 +761,9 @@ fn restore_pet(app: &tauri::AppHandle) -> Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if app.try_state::<AppState>().is_none() {
+                return;
+            }
             let _ = restore_pet(app);
             let _ = show_panel(app);
         }))
@@ -821,6 +824,11 @@ pub fn run() {
             app.manage(AppState(Mutex::new(store), AtomicBool::new(false)));
             app.manage(Mutex::new(windows::PanelLifecycle::default()));
             app.manage(sync_http::SyncRuntime(AtomicBool::new(false)));
+            // Windows can process events and WebView IPC while creating a window.
+            // Register state before any window is created.
+            for config in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
+            }
             sync_http::start_workers(app.handle().clone());
             let show = MenuItem::with_id(app, "show", "打开任务面板", true, None::<&str>)?;
             let pet = MenuItem::with_id(app, "pet", "显示 / 隐藏精灵", true, None::<&str>)?;
@@ -932,7 +940,9 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
-            tauri::WindowEvent::Moved(PhysicalPosition { x, y }) if w.label() == "pet" => {
+            tauri::WindowEvent::Moved(PhysicalPosition { x, y })
+                if w.label() == "pet" && w.is_visible().unwrap_or(false) =>
+            {
                 if let Ok(scale) = w.scale_factor() {
                     let state = w.app_handle().state::<AppState>();
                     if let Ok(mut s) = state.0.lock() {

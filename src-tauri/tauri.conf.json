@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "pet",
+        "create": false,
         "title": "Task Sprite",
         "url": "index.html?view=pet",
         "width": 300,
@@ -29,6 +30,7 @@
       },
       {
         "label": "panel",
+        "create": false,
         "title": "Task Sprite · 今日任务",
         "url": "index.html?view=panel",
         "width": 440,
@@ -44,6 +46,7 @@
       },
       {
         "label": "library",
+        "create": false,
         "title": "Task Sprite · 资料库",
         "url": "index.html?view=library",
         "width": 1380,
