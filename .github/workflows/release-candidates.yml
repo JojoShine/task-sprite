@@ -20,6 +20,10 @@ on:
         description: Use a replacement verified Apple Silicon package from this run
         type: string
         default: ''
+      apple_silicon_archive_sha256:
+        description: SHA-256 of a locally verified Apple Silicon recovery archive
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -186,6 +190,22 @@ jobs:
           run-id: ${{ inputs.apple_silicon_run_id }}
           name: release-packages-macos-aarch64
           path: release-packages
+      - name: Verify and extract the local Apple Silicon recovery archive
+        if: inputs.apple_silicon_archive_sha256 != ''
+        env:
+          ARCHIVE_SHA256: ${{ inputs.apple_silicon_archive_sha256 }}
+        run: |
+          [[ "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          archive="$RUNNER_TEMP/apple-silicon.tgz"
+          curl --fail --silent --show-error --proto '=https' --max-time 180 \
+            "https://tbtparent.me/task-sprite/share/release-candidate-$ARCHIVE_SHA256.tgz" --output "$archive"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --check --status
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          prefix="Task-Sprite-$version-macos-aarch64"
+          names=("$prefix.dmg" "$prefix.app.tar.gz" "$prefix.app.tar.gz.sig" macos-aarch64-verified.json)
+          diff <(printf '%s\n' "${names[@]}" | sort) <(tar -tzf "$archive" | sort)
+          if tar -tvzf "$archive" | grep -qv '^-'; then exit 1; fi
+          tar -xzf "$archive" -C release-packages -- "${names[@]}"
       - run: npm ci --prefix release-site
       - name: Publish verified packages to OSS; latest last
         env:
