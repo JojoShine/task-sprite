@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { File, FileDoc, FileHtml, FileImage, FilePdf, FilePpt, FileXls } from "@phosphor-icons/react";
 import { base64ToBlob, buildSandboxUrl, libraryApi } from "./api";
 import { renderSafeMarkdown } from "./markdown";
 import type { LibraryArtifactDetail, LibraryArtifactKind, LibraryFetchedPreview, LibraryVersionSummary } from "./types";
+
+const PdfPreview = lazy(() => import("./PdfPreview"));
 
 export function ArtifactKindIcon({ kind, size = 20 }: { kind: LibraryArtifactKind; size?: number }) {
   const Icon = { docx: FileDoc, xlsx: FileXls, pptx: FilePpt, pdf: FilePdf, image: FileImage, html: FileHtml, markdown: File, other: File }[kind];
@@ -56,8 +58,10 @@ export function PreviewPane({ artifact, viewingVersion: version, isHistorical, o
         if (!current) return;
         setPreview(result);
         if (result.type === "binary") {
-          url = URL.createObjectURL(base64ToBlob(result.base64, result.mimeType));
-          setObjectUrl(url);
+          if (!result.mimeType.startsWith("application/pdf")) {
+            url = URL.createObjectURL(base64ToBlob(result.base64, result.mimeType));
+            setObjectUrl(url);
+          }
         } else if (["processing", "pending"].includes(result.payload.previewStatus)) {
           timer = setTimeout(load, 1400);
         }
@@ -82,9 +86,11 @@ export function PreviewPane({ artifact, viewingVersion: version, isHistorical, o
       </div>
       <div className="library-preview-content" role="region" aria-label="资料正文" tabIndex={0}>
         {error ? <p role="alert">{error}</p> : !preview ? <p>正在加载预览…</p> :
-          preview.type === "binary" && objectUrl ? preview.mimeType.startsWith("image/")
-            ? <img className="library-preview-image" src={objectUrl} alt={artifact.title} />
-            : <iframe className="library-preview-frame" title={artifact.title} src={objectUrl} /> :
+          preview.type === "binary" ? preview.mimeType.startsWith("application/pdf")
+            ? <Suspense fallback={<p>正在加载 PDF…</p>}><PdfPreview key={version.id} base64={preview.base64} title={artifact.title} /></Suspense>
+            : objectUrl && (preview.mimeType.startsWith("image/")
+              ? <img className="library-preview-image" src={objectUrl} alt={artifact.title} />
+              : <iframe className="library-preview-frame" title={artifact.title} src={objectUrl} />) :
           payload?.previewStatus === "failed" ? <><p>暂时无法生成预览。</p><button className="library-button" onClick={() => void onRetryPreview()}>重新生成</button></> :
           payload?.previewStatus !== "ready" ? <p>预览正在准备…</p> :
           payload.kind === "html" && url && apiBase

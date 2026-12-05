@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.18",
-  "releaseNotes": "修复切换待办、进行中和已完成标签时任务面板高度未随内容收缩的问题。",
+  "version": "0.2.19",
+  "releaseNotes": "资料库打开后可从 macOS 程序坞或 Windows 任务栏切回。优化 Markdown 阅读布局，PDF 预览支持目录、搜索、跳页、缩放和旋转。",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,6 +18,7 @@
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "@tauri-apps/api": "^2.9.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
@@ -30,6 +31,7 @@
     "jsdom": "^26.1.0",
     "typescript": "~5.9.3",
     "vite": "^8.3.8",
+    "vite-plugin-static-copy": "4.1.1",
     "vitest": "^5.1.0"
   }
 }

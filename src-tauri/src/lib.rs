@@ -129,6 +129,7 @@ async fn library_read_dropped_paths(paths: Vec<String>) -> Result<Vec<library_ht
         .map_err(|e| e.to_string())?
 }
 static LIBRARY_SIZED: AtomicBool = AtomicBool::new(false);
+static LIBRARY_OPEN: AtomicBool = AtomicBool::new(false);
 
 fn emit_library_visibility(app: &tauri::AppHandle, open: bool) -> Result<()> {
     app.emit("library-visibility", serde_json::json!({ "open": open }))
@@ -137,7 +138,7 @@ fn emit_library_visibility(app: &tauri::AppHandle, open: bool) -> Result<()> {
 
 fn show_library_window(app: &tauri::AppHandle, filter: Option<serde_json::Value>) -> Result<()> {
     let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
-    let was_open = w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false);
+    let was_open = LIBRARY_OPEN.load(Ordering::SeqCst);
     if !LIBRARY_SIZED.swap(true, Ordering::SeqCst) {
         if let Ok(area) = pet_rect(app).and_then(|p| monitor_rect(app, p)) {
             let r = windows::default_library_rect(area);
@@ -145,8 +146,14 @@ fn show_library_window(app: &tauri::AppHandle, filter: Option<serde_json::Value>
             let _ = w.set_position(LogicalPosition::new(r.x, r.y));
         }
     }
+    #[cfg(target_os = "macos")]
+    if !was_open {
+        app.set_activation_policy(tauri::ActivationPolicy::Regular)
+            .map_err(|e| e.to_string())?;
+    }
     let _ = w.unminimize();
     w.show().map_err(|e| e.to_string())?;
+    LIBRARY_OPEN.store(true, Ordering::SeqCst);
     w.set_focus().map_err(|e| e.to_string())?;
     if filter.is_some() || !was_open {
         app.emit_to("library", "library-context", filter)
@@ -158,6 +165,10 @@ fn show_library_window(app: &tauri::AppHandle, filter: Option<serde_json::Value>
 fn hide_library_window(app: &tauri::AppHandle) -> Result<()> {
     let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
     w.hide().map_err(|e| e.to_string())?;
+    LIBRARY_OPEN.store(false, Ordering::SeqCst);
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory)
+        .map_err(|e| e.to_string())?;
     emit_library_visibility(app, false)
 }
 
@@ -168,9 +179,8 @@ fn open_library_window(app: tauri::AppHandle, filter: Option<serde_json::Value>)
 
 #[tauri::command]
 fn is_library_window_open(app: tauri::AppHandle) -> Result<bool> {
-    let w = app.get_webview_window("library").ok_or("资料库窗口不存在")?;
-    Ok(w.is_visible().map_err(|e| e.to_string())?
-        && !w.is_minimized().unwrap_or(false))
+    app.get_webview_window("library").ok_or("资料库窗口不存在")?;
+    Ok(LIBRARY_OPEN.load(Ordering::SeqCst))
 }
 #[tauri::command]
 fn focus_task_from_library(app: tauri::AppHandle, task_id: String) -> Result<()> {
@@ -962,6 +972,12 @@ pub fn run() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("Task Sprite 无法启动，请检查本地数据目录与系统权限");
+        .build(tauri::generate_context!())
+        .expect("Task Sprite 无法启动，请检查本地数据目录与系统权限")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) && LIBRARY_OPEN.load(Ordering::SeqCst) {
+                let _ = show_library_window(_app, None);
+            }
+        });
 }
