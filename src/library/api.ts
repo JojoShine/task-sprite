@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { compressUploadImage } from "./upload-image";
 import type {
   CompleteLibraryUploadRequest,
   CompleteLibraryUploadResponse,
@@ -310,6 +311,7 @@ export async function uploadSingleFile(
   file: File,
   metadata?: LibraryUploadMetadata,
 ): Promise<CompleteLibraryUploadResponse> {
+  const uploadFile = await compressUploadImage(file);
   const init = await initUpload({
     artifactId: metadata?.artifactId,
     title: metadata?.title,
@@ -318,14 +320,14 @@ export async function uploadSingleFile(
     taskId: metadata?.taskId,
     tagIds: metadata?.tagIds,
     note: metadata?.note,
-    fileName: file.name,
-    mimeType: file.type || undefined,
-    sizeBytes: file.size,
+    fileName: uploadFile.name,
+    mimeType: uploadFile.type || undefined,
+    sizeBytes: uploadFile.size,
     uploadMode: "single",
   });
 
   try {
-    await uploadToDirectTarget(init.contentUpload, file);
+    await uploadToDirectTarget(init.contentUpload, uploadFile);
     return await completeUpload(init.versionId);
   } catch (error) {
     await abortUpload(init.versionId).catch(() => undefined);
@@ -364,20 +366,19 @@ export async function uploadHtmlBundle(
     }
   }
 
-  const normalizedFiles = input.files.map((item) => ({
-    path: normalizeRelativePath(item.path || item.file.name),
-    file: item.file,
-    mimeType: item.mimeType || item.file.type || undefined,
-  }));
-
-  if (normalizedFiles.length === 0) {
+  if (input.files.length === 0) {
     throw new Error("请至少选择一个 HTML 原型文件");
   }
-
-  const paths = normalizedFiles.map((f) => f.path);
+  const paths = input.files.map((item) => normalizeRelativePath(item.path || item.file.name));
   const entryPath = detectHtmlEntryPath(paths, input.htmlEntryPath);
   if (!entryPath) {
     throw new Error("所选文件夹或文件列表中未找到 .html / .htm 入口文件");
+  }
+
+  const normalizedFiles = [];
+  for (const [index, item] of input.files.entries()) {
+    const file = await compressUploadImage(item.file, true);
+    normalizedFiles.push({ path: paths[index], file, mimeType: (file === item.file ? item.mimeType : undefined) || file.type || undefined });
   }
 
   const entryFile = normalizedFiles.find((f) => f.path === entryPath);

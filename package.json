@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.20",
-  "releaseNotes": "资料库 Markdown 预览新增可点击目录，编辑资料时标签的勾选框与文字横排，选中态沿用黑白灰。",
+  "version": "0.2.21",
+  "releaseNotes": "资料库上传静态图片前自动压缩，按压缩后的体积校验配额。覆盖文件选择、拖放、桌宠投递和上传新版本。",
   "private": true,
   "type": "module",
   "scripts": {
