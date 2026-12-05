@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { Snapshot, Task } from "../types";
 import { LibraryWindow } from "./LibraryWindow";
-import type { LibraryArtifactDetail, LibraryStorageConfigResponse, LibraryVersionSummary } from "./types";
+import type { LibraryArtifactDetail, LibraryFetchedPreview, LibraryStorageConfigResponse, LibraryVersionSummary } from "./types";
 import { libraryApi } from "./api";
 
 const state = vi.hoisted(() => ({
@@ -55,6 +55,123 @@ beforeEach(() => {
 afterEach(() => { cleanup(); state.events.clear(); vi.clearAllMocks(); });
 const version = { id: "v1", versionNumber: 1, kind: "markdown", fileName: "brief.md", previewStatus: "ready", uploadStatus: "ready" } as LibraryVersionSummary;
 const artifact = { id: "file-1", title: "Brief", projectTag: "Studio", taskId: "task-1", currentVersionId: version.id, currentVersionNumber: 1, currentVersion: version, tags: [], versions: [version], description: null, deletedAt: null, createdAt: "", updatedAt: "" } satisfies LibraryArtifactDetail;
+
+it("saves Markdown source as a new version of the same library artifact", async () => {
+  const source = "# Source\n\n```mermaid\nflowchart TB\n    A --> B\n```\n";
+  const edited = "# 资料库\n\n```mermaid\nflowchart TB\n    A --> C\n```\n";
+  const nextVersion = { ...version, id: "v2", versionNumber: 2 };
+  const updated = { ...artifact, currentVersionId: "v2", currentVersionNumber: 2, currentVersion: nextVersion, versions: [nextVersion, version] };
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValue([artifact]);
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue(artifact);
+  const preview = vi.mocked(libraryApi.fetchPreview).getMockImplementation();
+  vi.mocked(libraryApi.fetchPreview).mockImplementation((id, revision, options) => options?.mode === "raw"
+    ? Promise.resolve({ type: "binary", mimeType: "text/markdown; charset=utf-8", base64: btoa(source), sizeBytes: source.length })
+    : preview!(id, revision, options));
+  vi.mocked(libraryApi.uploadSingleFile).mockImplementationOnce(async () => {
+    vi.mocked(libraryApi.listArtifacts).mockResolvedValue([updated]);
+    vi.mocked(libraryApi.getArtifact).mockResolvedValue(updated);
+    return { artifact: updated, version: nextVersion };
+  });
+
+  try {
+    render(<LibraryWindow />);
+    fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+    fireEvent.click(await screen.findByRole("button", { name: "编辑正文" }));
+    const editor = within(await screen.findByRole("dialog", { name: "编辑 Markdown" }));
+    const input = await editor.findByRole("textbox", { name: "Markdown 源码" }) as HTMLTextAreaElement;
+    expect(input.value).toBe(source);
+    const save = editor.getByRole("button", { name: "保存为新版本" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: edited } });
+    fireEvent.click(save);
+    await screen.findByText("已保存为 v2");
+    expect(libraryApi.fetchPreview).toHaveBeenCalledWith(artifact.id, version.id, { mode: "raw" });
+    const [file, metadata] = vi.mocked(libraryApi.uploadSingleFile).mock.calls[0];
+    expect(metadata).toEqual({ artifactId: artifact.id });
+    expect([file.name, file.type]).toEqual([version.fileName, "text/markdown"]);
+    const savedSource = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(file);
+    });
+    expect(savedSource).toBe(edited);
+    expect(libraryApi.uploadSingleFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /^v1/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /v2.*当前/ })).toBeTruthy();
+  } finally {
+    if (preview) vi.mocked(libraryApi.fetchPreview).mockImplementation(preview);
+  }
+});
+
+it("keeps the Markdown draft after an upload failure and when a newer version appears", async () => {
+  const source = "# Original";
+  const raw: LibraryFetchedPreview = { type: "binary", mimeType: "text/markdown", base64: btoa(source), sizeBytes: source.length };
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValue([artifact]);
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue(artifact);
+  vi.mocked(libraryApi.uploadSingleFile).mockRejectedValueOnce("上传失败，请重试");
+
+  render(<LibraryWindow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  const edit = await screen.findByRole("button", { name: "编辑正文" });
+  vi.mocked(libraryApi.fetchPreview).mockResolvedValueOnce(raw);
+  fireEvent.click(edit);
+  const editor = within(await screen.findByRole("dialog", { name: "编辑 Markdown" }));
+  const input = await editor.findByRole("textbox", { name: "Markdown 源码" }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "# Draft" } });
+  const save = editor.getByRole("button", { name: "保存为新版本" });
+  fireEvent.click(save);
+  expect((await editor.findByRole("alert")).textContent).toContain("上传失败");
+  expect(input.value).toBe("# Draft");
+
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue({ ...artifact, currentVersionId: "another-version" });
+  fireEvent.click(save);
+  await editor.findByText(/已有新版本/);
+  expect(input.value).toBe("# Draft");
+  expect(libraryApi.uploadSingleFile).toHaveBeenCalledTimes(1);
+});
+
+it("offers editing only for the current Markdown version", async () => {
+  const current = { ...version, id: "v2", versionNumber: 2, kind: "pdf", fileName: "brief.pdf" } satisfies LibraryVersionSummary;
+  const withHistory = { ...artifact, currentVersionId: current.id, currentVersionNumber: 2, currentVersion: current, versions: [current, version] };
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValue([withHistory]);
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue(withHistory);
+  render(<LibraryWindow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  const historical = await screen.findByRole("button", { name: /^v1/ });
+  expect(screen.queryByRole("button", { name: "编辑正文" })).toBeNull();
+  fireEvent.click(historical);
+  await screen.findByRole("button", { name: /回到当前/ });
+  expect(screen.queryByRole("button", { name: "编辑正文" })).toBeNull();
+});
+
+it.each(["reopen", "focus"] as const)("reloads externally added files on %s", async (event) => {
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValueOnce([]).mockResolvedValue([{ ...artifact, projectTag: "我的句容" }]);
+  render(<LibraryWindow />);
+  await screen.findByText("没有符合条件的资料");
+  await act(async () => {
+    if (event === "reopen") state.events.get("library-context")?.({ payload: null });
+    else fireEvent(window, new Event("focus"));
+  });
+  expect(await screen.findByRole("button", { name: "Brief" })).toBeTruthy();
+});
+
+it("refreshes the open detail when its current version changes on the server", async () => {
+  const updatedVersion = { ...version, id: "v2", versionNumber: 2 };
+  const updated = {
+    ...artifact, currentVersionId: updatedVersion.id, currentVersionNumber: 2,
+    currentVersion: updatedVersion, versions: [updatedVersion, version],
+  };
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValue([artifact]);
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue(artifact);
+  render(<LibraryWindow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  await waitFor(() => expect(libraryApi.fetchPreview).toHaveBeenCalledWith(artifact.id, version.id));
+
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValue([updated]);
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue(updated);
+  fireEvent(window, new Event("focus"));
+  await waitFor(() => expect(libraryApi.fetchPreview).toHaveBeenCalledWith(artifact.id, updatedVersion.id));
+});
 
 it("jumps from the Markdown outline to the selected heading even when titles repeat", async () => {
   vi.mocked(libraryApi.listArtifacts).mockResolvedValue([artifact]);

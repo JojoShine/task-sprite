@@ -7,9 +7,10 @@ import { useTheme } from "../useTheme";
 import { taskWorkflow } from "../workflow";
 import { libraryApi } from "./api";
 import { classifyFolderUpload, shouldSkipEntryName } from "./folderUpload";
-import type { LibraryArtifactDetail, LibraryArtifactSummary, LibraryDeliveryScopeType, LibraryDeliverySummary, LibraryRuntimeInfo, LibraryStorageConfigResponse, LibraryTag, LibraryUploadMetadata, LibraryWindowFilter, UpdateLibraryArtifactRequest } from "./types";
+import type { LibraryArtifactDetail, LibraryArtifactSummary, LibraryDeliveryScopeType, LibraryDeliverySummary, LibraryRuntimeInfo, LibraryStorageConfigResponse, LibraryTag, LibraryUploadMetadata, LibraryVersionSummary, LibraryWindowFilter, UpdateLibraryArtifactRequest } from "./types";
 import { PreviewPane } from "./PreviewPane";
 import { LibrarySelect } from "./LibrarySelect";
+import { MarkdownEditor } from "./MarkdownEditor";
 import { formatStorageBytes, StorageSettings } from "./StorageSettings";
 import { VersionInspector } from "./VersionInspector";
 import "./library-window.css";
@@ -47,6 +48,7 @@ export function LibraryWindow() {
   const [versionChoices, setVersionChoices] = useState<Record<string, LibraryArtifactDetail["versions"]>>({});
   const [versionsOpen, setVersionsOpen] = useState(true);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [editingMarkdown, setEditingMarkdown] = useState<{ artifact: LibraryArtifactDetail; version: LibraryVersionSummary }>();
   const [storage, setStorage] = useState<LibraryStorageConfigResponse>();
   const [scope, setScope] = useState<LibraryDeliveryScopeType>("single");
   const [deliveryTitle, setDeliveryTitle] = useState("");
@@ -68,10 +70,12 @@ export function LibraryWindow() {
   const taskSearchInputRef = useRef<HTMLInputElement>(null);
   const metadataProjectRef = useRef<HTMLInputElement>(null);
   const uploadVersion = useRef(false);
+  const filesRequest = useRef(0);
   const storageRequest = useRef(0);
   const tasks = snapshot?.tasks ?? [];
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const artifact = detail?.id === activeId ? detail : undefined;
+  const activeCurrentVersionId = artifacts.find((item) => item.id === activeId)?.currentVersionId;
   const linkedTask = artifact?.taskId ? taskById.get(artifact.taskId) : undefined;
   const activeFilterTask = filter.taskId ? taskById.get(filter.taskId) : undefined;
   const filteredTasks = useMemo(() => {
@@ -108,9 +112,11 @@ export function LibraryWindow() {
   );
 
   const refresh = useCallback(async () => {
+    const request = ++filesRequest.current;
     const [files, labels, shares] = await Promise.all([
       libraryApi.listArtifacts(), libraryApi.listTags(), libraryApi.listDeliveries(),
     ]);
+    if (request !== filesRequest.current) return;
     setArtifacts(files);
     setTags(labels);
     setDeliveries(shares);
@@ -135,6 +141,10 @@ export function LibraryWindow() {
     let active = true;
     const off: (() => void)[] = [];
     const keep = (unlisten: () => void) => { if (active) off.push(unlisten); else unlisten(); };
+    const refreshFiles = () => {
+      void refresh().catch((reason) => { if (active) setError(message(reason)); });
+    };
+    window.addEventListener("focus", refreshFiles);
     void listen<Snapshot>("snapshot", ({ payload }) => setSnapshot(payload)).then(keep).catch(() => {});
     void listen<LibraryWindowFilter | null>("library-context", ({ payload }) => {
       setFilter(payload ?? {});
@@ -143,6 +153,7 @@ export function LibraryWindow() {
       setChecked({});
       setDialog(null);
       void refreshStorage();
+      refreshFiles();
     }).then(keep).catch(() => {});
     void api.snapshot().then((value) => { if (active) setSnapshot(value); }).catch(() => {});
     void libraryApi.getRuntimeInfo().then((value) => { if (active) setRuntime(value); }).catch(() => {});
@@ -150,18 +161,23 @@ export function LibraryWindow() {
     void refresh().catch((reason) => { if (active) setError(message(reason)); }).finally(() => {
       if (active) setLoading(false);
     });
-    return () => { active = false; storageRequest.current += 1; off.forEach((unlisten) => unlisten()); };
+    return () => {
+      active = false;
+      filesRequest.current += 1;
+      storageRequest.current += 1;
+      window.removeEventListener("focus", refreshFiles);
+      off.forEach((unlisten) => unlisten());
+    };
   }, [refresh, refreshStorage]);
 
   useEffect(() => {
     if (!activeId) return;
     let active = true;
-    setDetail(undefined);
     void libraryApi.getArtifact(activeId).then((file) => {
       if (active) setDetail(file);
     }).catch((reason) => { if (active) setError(message(reason)); });
     return () => { active = false; };
-  }, [activeId]);
+  }, [activeId, activeCurrentVersionId]);
 
   useEffect(() => {
     if (!uploadMenuOpen) return;
@@ -877,6 +893,10 @@ export function LibraryWindow() {
                   </div>
                 </div>
                 <div className="library-detail-actions">
+                  {version?.kind === "markdown" && version.uploadStatus === "ready" && version.id === artifact.currentVersionId && (
+                    <button type="button" className="library-button" disabled={!!busy}
+                      onClick={() => setEditingMarkdown({ artifact, version })}>编辑正文</button>
+                  )}
                   <button type="button" className="library-button" onClick={() => setDialog("metadata")}>编辑属性</button>
                   <button type="button" className="library-button library-danger" disabled={!!busy} onClick={() => {
                     setError("");
@@ -930,6 +950,24 @@ export function LibraryWindow() {
           ) : <div className="library-empty"><File size={28} /><p>{activeId ? "正在打开…" : "选择一份资料开始预览"}</p></div>}
         </section>
       </div>
+      {editingMarkdown && (
+        <MarkdownEditor
+          {...editingMarkdown}
+          onClose={() => setEditingMarkdown(undefined)}
+          onSaved={(result, latest) => {
+            setEditingMarkdown(undefined);
+            openArtifact(result.artifact.id);
+            setDetail({
+              ...result.artifact,
+              versions: [result.version, ...latest.versions],
+            });
+            setArtifacts((files) => files.map((file) => file.id === result.artifact.id ? result.artifact : file));
+            setNotice(`已保存为 v${result.version.versionNumber}`);
+            void refreshStorage();
+            void refresh().catch((reason) => setError(message(reason)));
+          }}
+        />
+      )}
       {dialog === "storage" && <StorageSettings onClose={() => setDialog(null)} onConfig={updateStorage} />}
       {dialog && dialog !== "storage" && <div className="library-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDialog(null); }}>
         <section className="library-dialog" aria-modal="true" role="dialog" aria-label={dialog === "delete" ? "删除资料" : "资料库操作"} aria-describedby={dialog === "delete" ? "library-delete-detail" : undefined} onKeyDown={(event) => { if (event.key === "Escape" && !busy) setDialog(null); }}>

@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.22",
-  "releaseNotes": "资料库 Markdown 预览支持表格、行内和独立公式及 Mermaid 图表，目录移到正文右侧，可点击跳转。",
+  "version": "0.2.23",
+  "releaseNotes": "资料库支持直接编辑 Markdown 正文，保存时生成新版本并保留旧版。资料列表在资料库打开或返回前台时刷新，滚动条更细。",
   "private": true,
   "type": "module",
   "scripts": {

@@ -425,6 +425,14 @@
   background: var(--surface);
   border-right: 1px solid var(--line);
   padding: 9px;
+  scrollbar-color: color-mix(in srgb, var(--muted) 43%, transparent) transparent;
+  scrollbar-width: thin;
+}
+.library-files::-webkit-scrollbar { width: 6px; }
+.library-files::-webkit-scrollbar-track { background: transparent; }
+.library-files::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 43%, transparent);
+  border-radius: 999px;
 }
 .library-list-heading {
   align-items: center;
@@ -976,6 +984,20 @@
 .library-dialog-row > input { min-width: 0; }
 .library-dialog-actions { justify-content: flex-start; }
 .library-dialog .library-muted { font-size: 13px; margin: 10px 0; }
+.library-markdown-editor {
+  color: var(--ink);
+  width: min(760px, 88vw);
+}
+.library-markdown-editor::backdrop { background: transparent; }
+.library-markdown-editor textarea {
+  font-family: ui-monospace, monospace;
+  line-height: 1.55;
+  min-height: 140px;
+  height: min(48vh, 420px);
+  resize: vertical;
+  tab-size: 4;
+}
+.library-markdown-editor .library-dialog-actions { justify-content: flex-end; }
 .library-storage-shortcut { margin-left: 8px; }
 .library-storage-usage {
   color: var(--muted);
