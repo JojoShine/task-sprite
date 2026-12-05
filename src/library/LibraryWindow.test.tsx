@@ -65,9 +65,8 @@ it("jumps from the Markdown outline to the selected heading even when titles rep
   });
   render(<LibraryWindow />);
   fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
-  const toggle = await screen.findByRole("button", { name: "目录" });
-  fireEvent.click(toggle);
-  const outline = within(screen.getByRole("navigation", { name: "Markdown 目录" }));
+  const navigation = await screen.findByRole("navigation", { name: "Markdown 目录" });
+  const outline = within(navigation);
   const target = within(screen.getByRole("region", { name: "资料正文" })).getAllByRole("heading", { name: "操作" })[1];
   const scroll = vi.fn();
   Object.defineProperty(target, "scrollIntoView", { value: scroll });
@@ -75,7 +74,7 @@ it("jumps from the Markdown outline to the selected heading even when titles rep
   fireEvent.click(outline.getAllByRole("button", { name: "操作" })[1]);
   expect(document.activeElement).toBe(target);
   expect(scroll).toHaveBeenCalledWith({ block: "start" });
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByRole("navigation", { name: "Markdown 目录" })).toBe(navigation);
 });
 
 it("tests, saves, reopens and resets the library storage configuration", async () => {

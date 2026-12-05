@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { File, FileDoc, FileHtml, FileImage, FilePdf, FilePpt, FileXls, ListBullets } from "@phosphor-icons/react";
+import { File, FileDoc, FileHtml, FileImage, FilePdf, FilePpt, FileXls } from "@phosphor-icons/react";
 import { base64ToBlob, buildSandboxUrl, libraryApi } from "./api";
-import { renderSafeMarkdown } from "./markdown";
+import { renderMarkdownDiagrams, renderSafeMarkdown } from "./markdown";
 import type { LibraryArtifactDetail, LibraryArtifactKind, LibraryFetchedPreview, LibraryVersionSummary } from "./types";
 
 const PdfPreview = lazy(() => import("./PdfPreview"));
@@ -41,10 +41,7 @@ export function PreviewPane({ artifact, viewingVersion: version, isHistorical, o
   const [error, setError] = useState("");
   const [sheetIndex, setSheetIndex] = useState(0);
   const [headings, setHeadings] = useState<HTMLHeadingElement[]>([]);
-  const [outlineOpen, setOutlineOpen] = useState(false);
   const article = useRef<HTMLElement>(null);
-  const outline = useRef<HTMLDivElement>(null);
-  const outlineToggle = useRef<HTMLButtonElement>(null);
   const artifactId = artifact?.id;
   const versionId = version?.id;
   const payload = preview?.type === "json" ? preview.payload : undefined;
@@ -82,17 +79,14 @@ export function PreviewPane({ artifact, viewingVersion: version, isHistorical, o
   useLayoutEffect(() => {
     const sections = article.current?.querySelectorAll<HTMLHeadingElement>(":scope > :is(h1, h2, h3, h4, h5, h6)") ?? [];
     setHeadings(Array.from(sections).filter((heading) => heading.textContent?.trim()));
-    setOutlineOpen(false);
   }, [markdownHtml, versionId]);
 
   useEffect(() => {
-    if (!outlineOpen) return;
-    function closeOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !outline.current?.contains(event.target)) setOutlineOpen(false);
-    }
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [outlineOpen]);
+    if (!markdownHtml || !article.current) return;
+    const controller = new AbortController();
+    void renderMarkdownDiagrams(article.current, controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [markdownHtml, versionId]);
 
   if (!artifact || !version) return <p className="library-empty">这份资料还没有版本。</p>;
   const sheet = payload?.workbook?.sheets[sheetIndex];
@@ -102,46 +96,46 @@ export function PreviewPane({ artifact, viewingVersion: version, isHistorical, o
     <div className="library-preview-pane">
       <div className="library-preview-toolbar">
         <strong><ArtifactKindIcon kind={version.kind} size={15} /> v{version.versionNumber}</strong>
-        {markdownHtml && headings.length > 0 && <div className="library-upload-menu-wrap" ref={outline} onKeyDown={(event) => {
-          if (event.key !== "Escape" || !outlineOpen) return;
-          event.stopPropagation();
-          setOutlineOpen(false);
-          outlineToggle.current?.focus();
-        }}>
-          <button ref={outlineToggle} type="button" className="library-button" aria-expanded={outlineOpen} onClick={() => setOutlineOpen(!outlineOpen)}><ListBullets size={14} aria-hidden="true" />目录</button>
-          {outlineOpen && <nav className="library-upload-menu library-markdown-menu" aria-label="Markdown 目录">
-            {headings.map((heading, index) => (
-              <button key={index} type="button" className="library-upload-menu-item" style={{ paddingInlineStart: 10 + 12 * (Number(heading.tagName[1]) - topLevel) }} onClick={() => {
-                setOutlineOpen(false);
-                heading.tabIndex = -1;
-                heading.focus({ preventScroll: true });
-                heading.scrollIntoView({ block: "start" });
-              }}>{heading.textContent?.trim()}</button>
-            ))}
-          </nav>}
-        </div>}
         {isHistorical && <button className="library-button" onClick={onBackToCurrent}>回到当前版本</button>}
         <button className="library-button" onClick={() => void onDownloadOriginal()}>下载原件</button>
         <button className="library-button" onClick={onOpenDelivery}>交付此版本</button>
         <button className="library-button" aria-pressed={versionsOpen} onClick={onToggleVersions}>版本历史</button>
       </div>
-      <div className="library-preview-content" role="region" aria-label="资料正文" tabIndex={0}>
-        {error ? <p role="alert">{error}</p> : !preview ? <p>正在加载预览…</p> :
-          preview.type === "binary" ? preview.mimeType.startsWith("application/pdf")
-            ? <Suspense fallback={<p>正在加载 PDF…</p>}><PdfPreview key={version.id} base64={preview.base64} title={artifact.title} /></Suspense>
-            : objectUrl && (preview.mimeType.startsWith("image/")
-              ? <img className="library-preview-image" src={objectUrl} alt={artifact.title} />
-              : <iframe className="library-preview-frame" title={artifact.title} src={objectUrl} />) :
-          payload?.previewStatus === "failed" ? <><p>暂时无法生成预览。</p><button className="library-button" onClick={() => void onRetryPreview()}>重新生成</button></> :
-          payload?.previewStatus !== "ready" ? <p>预览正在准备…</p> :
-          payload.kind === "html" && url && apiBase
-            ? <iframe className="library-preview-frame library-prototype-frame" title={artifact.title} sandbox="allow-scripts allow-forms allow-modals" referrerPolicy="no-referrer" src={buildSandboxUrl(apiBase, url)} /> :
-          markdownHtml ? <article className="library-markdown" ref={article} dangerouslySetInnerHTML={markdownHtml} /> :
-          payload.kind === "xlsx" && sheet ? <div className="library-sheet">
-            <div className="library-preview-toolbar">{payload.workbook?.sheets.map((item, index) => <button className="library-button" key={item.name} aria-pressed={index === sheetIndex} onClick={() => setSheetIndex(index)}>{item.name}</button>)}</div>
-            {(sheet.truncatedRows || sheet.truncatedCols) && <p>部分单元格已省略，可下载原件查看。</p>}
-            <table><tbody>{sheet.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, index) => <td key={index}>{value == null ? "" : String(value)}</td>)}</tr>)}</tbody></table>
-          </div> : <p>此文件没有可用预览，可下载原件查看。</p>}
+      <div className="library-preview-body">
+        <div className="library-preview-content" role="region" aria-label="资料正文" tabIndex={0}>
+          {error ? <p role="alert">{error}</p> : !preview ? <p>正在加载预览…</p> :
+            preview.type === "binary" ? preview.mimeType.startsWith("application/pdf")
+              ? <Suspense fallback={<p>正在加载 PDF…</p>}><PdfPreview key={version.id} base64={preview.base64} title={artifact.title} /></Suspense>
+              : objectUrl && (preview.mimeType.startsWith("image/")
+                ? <img className="library-preview-image" src={objectUrl} alt={artifact.title} />
+                : <iframe className="library-preview-frame" title={artifact.title} src={objectUrl} />) :
+            payload?.previewStatus === "failed" ? <><p>暂时无法生成预览。</p><button className="library-button" onClick={() => void onRetryPreview()}>重新生成</button></> :
+            payload?.previewStatus !== "ready" ? <p>预览正在准备…</p> :
+            payload.kind === "html" && url && apiBase
+              ? <iframe className="library-preview-frame library-prototype-frame" title={artifact.title} sandbox="allow-scripts allow-forms allow-modals" referrerPolicy="no-referrer" src={buildSandboxUrl(apiBase, url)} /> :
+            markdownHtml ? <article className="library-markdown" ref={article} dangerouslySetInnerHTML={markdownHtml} /> :
+            payload.kind === "xlsx" && sheet ? <div className="library-sheet">
+              <div className="library-preview-toolbar">{payload.workbook?.sheets.map((item, index) => <button className="library-button" key={item.name} aria-pressed={index === sheetIndex} onClick={() => setSheetIndex(index)}>{item.name}</button>)}</div>
+              {(sheet.truncatedRows || sheet.truncatedCols) && <p>部分单元格已省略，可下载原件查看。</p>}
+              <table><tbody>{sheet.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((value, index) => <td key={index}>{value == null ? "" : String(value)}</td>)}</tr>)}</tbody></table>
+            </div> : <p>此文件没有可用预览，可下载原件查看。</p>}
+        </div>
+        {markdownHtml && headings.length > 0 && (
+          <nav className="library-markdown-outline" aria-label="Markdown 目录">
+            <strong>目录</strong>
+            <ul>
+              {headings.map((heading, index) => (
+                <li key={index}>
+                  <button type="button" style={{ paddingInlineStart: 8 + 8 * (Number(heading.tagName[1]) - topLevel) }} onClick={() => {
+                    heading.tabIndex = -1;
+                    heading.focus({ preventScroll: true });
+                    heading.scrollIntoView({ block: "start" });
+                  }}>{heading.textContent?.trim()}</button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
       </div>
     </div>
   );

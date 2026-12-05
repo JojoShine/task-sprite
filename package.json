@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.21",
-  "releaseNotes": "资料库上传静态图片前自动压缩，按压缩后的体积校验配额。覆盖文件选择、拖放、桌宠投递和上传新版本。",
+  "version": "0.2.22",
+  "releaseNotes": "资料库 Markdown 预览支持表格、行内和独立公式及 Mermaid 图表，目录移到正文右侧，可点击跳转。",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,8 +16,12 @@
     "desktop:prepare": "node scripts/build-macos.mjs --prepare-only"
   },
   "dependencies": {
+    "@mdit/plugin-katex": "1.2.1",
     "@phosphor-icons/react": "^2.1.10",
     "@tauri-apps/api": "^2.9.0",
+    "katex": "0.19.1",
+    "markdown-it": "15.0.3",
+    "mermaid": "12.4.1",
     "pdfjs-dist": "6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
@@ -25,6 +29,7 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.9.0",
     "@testing-library/react": "^16.3.0",
+    "@types/markdown-it": "14.2.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.0",
