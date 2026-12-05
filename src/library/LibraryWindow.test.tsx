@@ -56,6 +56,28 @@ afterEach(() => { cleanup(); state.events.clear(); vi.clearAllMocks(); });
 const version = { id: "v1", versionNumber: 1, kind: "markdown", fileName: "brief.md", previewStatus: "ready", uploadStatus: "ready" } as LibraryVersionSummary;
 const artifact = { id: "file-1", title: "Brief", projectTag: "Studio", taskId: "task-1", currentVersionId: version.id, currentVersionNumber: 1, currentVersion: version, tags: [], versions: [version], description: null, deletedAt: null, createdAt: "", updatedAt: "" } satisfies LibraryArtifactDetail;
 
+it("jumps from the Markdown outline to the selected heading even when titles repeat", async () => {
+  vi.mocked(libraryApi.listArtifacts).mockResolvedValue([artifact]);
+  vi.mocked(libraryApi.getArtifact).mockResolvedValue(artifact);
+  vi.mocked(libraryApi.fetchPreview).mockResolvedValueOnce({
+    type: "json",
+    payload: { versionId: version.id, kind: "markdown", mimeType: "text/markdown", previewStatus: "ready", previewError: null, previewMeta: null, content: "# 文档\n\n## 操作\n\n```\n# 命令\n```\n\n## 操作" },
+  });
+  render(<LibraryWindow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Brief" }));
+  const toggle = await screen.findByRole("button", { name: "目录" });
+  fireEvent.click(toggle);
+  const outline = within(screen.getByRole("navigation", { name: "Markdown 目录" }));
+  const target = within(screen.getByRole("region", { name: "资料正文" })).getAllByRole("heading", { name: "操作" })[1];
+  const scroll = vi.fn();
+  Object.defineProperty(target, "scrollIntoView", { value: scroll });
+  expect(outline.getAllByRole("button").map((item) => item.textContent)).toEqual(["文档", "操作", "操作"]);
+  fireEvent.click(outline.getAllByRole("button", { name: "操作" })[1]);
+  expect(document.activeElement).toBe(target);
+  expect(scroll).toHaveBeenCalledWith({ block: "start" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+});
+
 it("tests, saves, reopens and resets the library storage configuration", async () => {
   const saved = {
     ...defaultStorage,

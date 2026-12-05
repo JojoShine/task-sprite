@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.19",
-  "releaseNotes": "资料库打开后可从 macOS 程序坞或 Windows 任务栏切回。优化 Markdown 阅读布局，PDF 预览支持目录、搜索、跳页、缩放和旋转。",
+  "version": "0.2.20",
+  "releaseNotes": "资料库 Markdown 预览新增可点击目录，编辑资料时标签的勾选框与文字横排，选中态沿用黑白灰。",
   "private": true,
   "type": "module",
   "scripts": {
