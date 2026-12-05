@@ -517,7 +517,7 @@ it("opens the independent library and passes the current task context from the e
   expect(openLibraryWindow).toHaveBeenCalledWith({ taskId: task.id, projectTag: task.projectTag });
 });
 
-it("keeps tab height while switching tabs in the same open session, then resets and shrinks on close and reopen", async () => {
+it("fits each task tab to its own content while the window stays open", async () => {
   mockContentHeight();
   const completedTasks = Array.from({ length: 10 }, (_, i) => ({
     id: `done-${i}`,
@@ -533,26 +533,23 @@ it("keeps tab height while switching tabs in the same open session, then resets 
   }));
   const mixedSnapshot: Snapshot = {
     ...snapshot,
-    tasks: [...heightTasks(1), ...completedTasks],
+    tasks: [...heightTasks(3), ...completedTasks],
   };
 
-  const { rerender } = render(<TaskPanel snapshot={mixedSnapshot} onSnapshot={() => {}} panelVisible />);
-  await waitFor(() => expect(api.resizePanel).toHaveBeenLastCalledWith(260));
+  render(<TaskPanel snapshot={mixedSnapshot} onSnapshot={() => {}} />);
+  expect(api.resizePanel).toHaveBeenLastCalledWith(408);
 
   fireEvent.click(screen.getByRole("button", { name: "已完成 10" }));
   await waitFor(() => expect(api.resizePanel).toHaveBeenLastCalledWith(680));
 
-  vi.mocked(api.resizePanel).mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "待办 3" }));
+  expect(api.resizePanel).toHaveBeenLastCalledWith(408);
+
+  fireEvent.click(screen.getByRole("button", { name: "已完成 10" }));
+  expect(api.resizePanel).toHaveBeenLastCalledWith(680);
   fireEvent.click(screen.getByRole("button", { name: "进行中 0" }));
   expect(screen.getByText("还没有进行中的任务")).toBeTruthy();
-  expect(api.resizePanel).not.toHaveBeenCalled();
-
-  fireEvent.click(screen.getByRole("button", { name: "待办 1" }));
-  expect(api.resizePanel).not.toHaveBeenCalled();
-
-  rerender(<TaskPanel snapshot={mixedSnapshot} onSnapshot={() => {}} panelVisible={false} />);
-  rerender(<TaskPanel snapshot={mixedSnapshot} onSnapshot={() => {}} panelVisible />);
-  await waitFor(() => expect(api.resizePanel).toHaveBeenLastCalledWith(260));
+  expect(api.resizePanel).toHaveBeenLastCalledWith(380);
 });
 
 it("renders both built-in pixel sprite and custom PNG sprite cleanly inside the empty state", () => {

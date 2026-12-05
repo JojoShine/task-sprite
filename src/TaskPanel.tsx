@@ -57,7 +57,6 @@ export function TaskPanel({
   const [heightLimit, setHeightLimit] = useState(window.innerHeight);
   const [heightSession, setHeightSession] = useState(0);
   const requestedHeight = useRef(0);
-  const tabSessionHeight = useRef(0);
   const [pageSize, setPageSize] = useState(6);
   const [pageSelection, setPageSelection] = useState({ key: "", index: 0 });
   const [error, setError] = useState("");
@@ -76,15 +75,7 @@ export function TaskPanel({
   const inProgress = todos.filter(task => taskWorkflow(snapshot, task).state !== "idle");
   const completedTasks = snapshot.tasks.filter(task => task.status === "completed").sort((a,b) => new Date(b.completedAt ?? b.updatedAt).getTime() - new Date(a.completedAt ?? a.updatedAt).getTime() || a.id.localeCompare(b.id));
   const listed = completed ? completedTasks.slice(0,15) : filter === "progress" ? inProgress : todos;
-  const switchFilter = (next: "todo" | "progress" | "completed") => {
-    if (next === filter) return;
-    if (panelVisible && view === "tasks" && requestedHeight.current > 0) {
-      tabSessionHeight.current = Math.max(tabSessionHeight.current, requestedHeight.current);
-    }
-    setFilter(next);
-  };
   useEffect(() => {
-    tabSessionHeight.current = 0;
     requestedHeight.current = 0;
     setFilter("todo");
     setPageSelection({ key: "", index: 0 });
@@ -94,7 +85,6 @@ export function TaskPanel({
   }, [panelVisible]);
   useEffect(() => {
     const handleVisibilityChange = () => {
-      tabSessionHeight.current = 0;
       requestedHeight.current = 0;
       if (document.visibilityState === "visible") {
         setHeightSession((session) => session + 1);
@@ -163,7 +153,7 @@ export function TaskPanel({
       const empty = area.querySelector<HTMLElement>(".empty, .empty-small");
       const content = cards?.scrollHeight || empty?.scrollHeight || 0;
       const measured = chrome + content + (pager?.offsetHeight || 0);
-      resize(Math.max(measured, tabSessionHeight.current));
+      resize(measured);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(area);
@@ -404,14 +394,14 @@ export function TaskPanel({
                 <div className="segmented-tabs">
                   <button
                     className={filter === "todo" ? "active" : ""}
-                    onClick={() => switchFilter("todo")}
+                    onClick={() => setFilter("todo")}
                   >
                     待办 {todos.length}
                   </button>
-                  <button className={filter === "progress" ? "active" : ""} onClick={() => switchFilter("progress")}>进行中 {inProgress.length}</button>
+                  <button className={filter === "progress" ? "active" : ""} onClick={() => setFilter("progress")}>进行中 {inProgress.length}</button>
                   <button
                     className={completed ? "active" : ""}
-                    onClick={() => switchFilter("completed")}
+                    onClick={() => setFilter("completed")}
                   >
                     已完成 {snapshot.tasks.length - todos.length}
                   </button>
@@ -456,7 +446,7 @@ export function TaskPanel({
                       />
                       <h2>{filter === "progress" ? "还没有进行中的任务" : "暂无待办任务"}</h2>
                       {filter === "progress" && <p>在待办中点击开始做，多个任务可以同时进行。</p>}
-                      <button className="primary" onClick={() => filter === "progress" ? switchFilter("todo") : edit()}>
+                      <button className="primary" onClick={() => filter === "progress" ? setFilter("todo") : edit()}>
                         <Plus size={18} />
                         <span>{filter === "progress" ? "查看待办" : "记下第一件事"}</span>
                       </button>

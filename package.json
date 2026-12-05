@@ -1,7 +1,7 @@
 {
   "name": "task-sprite",
-  "version": "0.2.17",
-  "releaseNotes": "优化资料库窗口的打开与置前、PDF 分享预览高度和复制反馈，让删除入口更易找到，并支持自定义阿里云 OSS 签名直传。",
+  "version": "0.2.18",
+  "releaseNotes": "修复切换待办、进行中和已完成标签时任务面板高度未随内容收缩的问题。",
   "private": true,
   "type": "module",
   "scripts": {
